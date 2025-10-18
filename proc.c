@@ -1,11 +1,9 @@
 #include "types.h"
 #include "defs.h"
 #include "param.h"
-#include "memlayout.h"
-#include "mmu.h"
+#include "shm.h" //has mmu.h, spinlock.h and memlayout.h required for proc.c
 #include "x86.h"
 #include "proc.h"
-#include "spinlock.h"
 
 struct {
   struct spinlock lock;
@@ -112,6 +110,11 @@ found:
   memset(p->context, 0, sizeof *p->context);
   p->context->eip = (uint)forkret;
 
+  // shared memory info initialisation
+  for (int i = 0; i < NPROC; i++) {
+	p->shm_va[i] = 0;
+	p->shmid[i] = -1;
+  }
   return p;
 }
 
@@ -210,6 +213,18 @@ fork(void)
 
   safestrcpy(np->name, curproc->name, sizeof(curproc->name));
 
+  // copy shared memory info
+  for(i = 0; i < NPROC; i++){
+	np->shm_va[i] = curproc->shm_va[i];
+	np->shmid[i] = curproc->shmid[i];
+
+	// Increment shm segment's nattch counter
+	if(np->shmid[i] != -1){
+		acquire(&shmtable.lock);
+		shmtable.shm[np->shmid[i]].shm_nattch++;
+		release(&shmtable.lock);
+	}
+  }
   pid = np->pid;
 
   acquire(&ptable.lock);

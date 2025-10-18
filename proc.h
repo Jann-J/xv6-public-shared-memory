@@ -49,6 +49,11 @@ struct proc {
   struct file *ofile[NOFILE];  // Open files
   struct inode *cwd;           // Current directory
   char name[16];               // Process name (debugging)
+
+  // shared memory
+  void *shm_va[NPROC];		//base address of each shared memory mapping
+  int shmid[NPROC];		// shmid of the shared memory
+
 };
 
 // Process memory is laid out contiguously, low addresses first:

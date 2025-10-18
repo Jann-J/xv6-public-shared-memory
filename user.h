@@ -1,5 +1,6 @@
 struct stat;
 struct rtcdate;
+struct shmid_ds;
 
 // system calls
 int fork(void);
@@ -23,6 +24,10 @@ int getpid(void);
 char* sbrk(int);
 int sleep(int);
 int uptime(void);
+int shmget(uint, uint, int);
+void *shmat(int, const void*, int);
+int shmdt(const void*);
+int shmctl(int, int, struct shmid_ds*);
 
 // ulib.c
 int stat(const char*, struct stat*);

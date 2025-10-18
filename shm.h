@@ -1,0 +1,33 @@
+#include "memlayout.h"
+#include "mmu.h"
+#include "spinlock.h"
+
+#define SHM_MAX		16 //change later
+#define SHM_SEG_MAX	0x100000
+#define SHM_PAGES_MAX	(SHM_SEG_MAX / PGSIZE)
+
+#define SHM_KEY_INVALID	-1
+struct ipc_perm {
+	int		key;		/* Key supplied to shmget() */
+	unsigned short	mode;		/* Permissions + SHM_DEST and
+                                           SHM_LOCKED flags */
+	unsigned short	seq;		/* Sequence number */
+};
+
+struct shmid_ds {
+	struct ipc_perm shm_perm;		/* Ownership and permissions */
+	uint		shm_segsz;		/* Size of segment (bytes) */
+	int		shm_cpid;		/* PID of creator */
+	int		shm_lpid;		/* PID of last shmat(2)/shmdt(2) */
+	uint		shm_nattch;		/* No. of current attaches */
+
+	char		*pa[SHM_PAGES_MAX];	/* physical addresses of the segment*/
+	int 		used;			/* 0 = free, 1 = used*/
+};
+
+struct shm_table {
+	struct spinlock lock;
+	struct shmid_ds shm[SHM_MAX];
+};
+
+extern struct shm_table shmtable;
