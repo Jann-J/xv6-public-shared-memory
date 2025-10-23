@@ -39,8 +39,8 @@ int find_shm_by_key(int key)
 /* returns shmid if shm is created or exists else returns -1*/
 int
 shmget(uint key, uint size, int shmflg) {
-	int found;
-
+	int found, shmi, num_pages;
+	char *pa;
 	acquire(&shmtable.lock);
 
 	found = find_shm_by_key(key);
@@ -58,21 +58,66 @@ shmget(uint key, uint size, int shmflg) {
 	}
 
 	if (!(shmflg & IPC_CREAT)) {
-		// No create flag gives error (ENOENT)
+		// No create flag gives error
+		release(&shmtable.lock);
+		return -1; //ENOENT
+	}
+
+	//can create a shm segment
+	//look for a sturcture which isnt used
+	for(shmi = 0; shmi < SHM_MAX; shmi++) {
+		if(shmtable.shm[shmi].used == 0) {
+			break;
+		}
+	}
+
+	if(shmi == SHM_MAX) {
+		release(&shmtable.lock);
+		//panic
+		return -1;
+	}
+
+	num_pages = PGROUNDUP(size) / PGSIZE;
+	if(num_pages > SHM_PAGES_MAX) {
+		//panic
 		release(&shmtable.lock);
 		return -1;
 	}
 
-	//can create a shm segment
+	struct shmid_ds *s = &shmtable.shm[shmi];
+	// allocation of physical pages for shared memory
+	for(int i = 0; i < num_pages; i++) {
+		pa = kalloc();
+		if(pa == 0) {
+			//panic
+			for(int j = 0; j < i; j++)
+				kfree(s->pa[j]);
+			release(&shmtable.lock);
+			return -1;
+		}
+		memset(pa, 0, PGSIZE);
+		s->pa[i] = pa;
+	}
+
+	//initialise the shm data
+	s->used = 1;
+	s->shm_perm.key = key;
+	s->shm_perm.mode = shmflg;
+	s->shm_perm.seq++;
+	s->shm_segsz = size;
+	s->shm_cpid = myproc()->pid;
+	s->shm_lpid = -1;
+	s->shm_nattch = 0;
+
 	release(&shmtable.lock);
-	return -1;
+	return shmi;
 }
 
 int
 sys_shmget(void)
 {
 	int key, size, flag;
-	if(argint(0, &key) < 0 || argint(0, &size) < 0 || argint(0, &flag) < 0)
+	if(argint(0, &key) < 0 || argint(1, &size) < 0 || argint(2, &flag) < 0)
 		return -1;
 
 	if(size <= 0 || size > SHM_SEG_MAX)
