@@ -1,7 +1,9 @@
 #include "types.h"
-#include "shm.h"
 #include "defs.h"
 #include "param.h"
+#include "mmu.h"
+#include "spinlock.h"
+#include "memlayout.h"
 #include "stat.h"
 #include "proc.h"
 #include "ipc.h"
@@ -38,7 +40,7 @@ int find_shm_by_key(int key)
 
 /* returns shmid if shm is created or exists else returns -1*/
 int
-shmget(uint key, uint size, int shmflg) {
+shmget(uint key, uint size, int flag) {
 	int found, shmi, num_pages;
 	char *pa;
 	acquire(&shmtable.lock);
@@ -48,7 +50,7 @@ shmget(uint key, uint size, int shmflg) {
 	if(found != -1) {
 
 		// IPC_CREAT | IPC_EXCL gives error (already exists)
-		if ((shmflg & IPC_CREAT) && (shmflg & IPC_EXCL)) {
+		if ((flag & IPC_CREAT) && (flag & IPC_EXCL)) {
 			release(&shmtable.lock);
 			return -1; // EEXIST
 		}
@@ -57,7 +59,7 @@ shmget(uint key, uint size, int shmflg) {
 		return found;
 	}
 
-	if (!(shmflg & IPC_CREAT)) {
+	if (!(flag & IPC_CREAT)) {
 		// No create flag gives error
 		release(&shmtable.lock);
 		return -1; //ENOENT
@@ -127,9 +129,91 @@ sys_shmget(void)
 }
 
 void
+*findaddr(struct proc *p) {
+	void *va = HEAPLIMIT;
+	
+	for(int i = 0; i < SHM_MAX; i++) {
+
+	}
+}
+
+//#janhavi: for later use INVAL to handle all shmddr and REMAP related errors
+void
+*shmat(int shmid, void *addr, int flag)
+{
+	struct proc *p = myproc();
+	struct shmid_ds *s;
+	int perm = PTE_U;
+
+	if(shm < 0 || shmid >= SHM_MAX)
+		return (void *)-1;
+
+	acquire(&shmtable.lock);
+	s = &shmtable.shm[shmid];
+	//condition checks for shmid
+	if(s->used != 1) {
+		release (&shmtable.lock);
+		return (void *)-1;
+	}
+
+	npages = PGROUNDUP(s->shm_segsz) / PGSIZE;
+	if(npages == 0) {
+		release(&shmtable.lock);
+		return (void *)-1;
+	}
+
+	// finding virtual address region
+	if(shmaddr != 0) {
+		release(&shmtable.lock);
+		cprintf("haven't handled this yet.\n");
+		return (void *)-1;
+	} else {
+		shmaddr = findaddr(p, npages);
+		if(shmaddr == (void*)-1) {
+			release(&shmtable.lock);
+			return (void*);// ENOMEM
+		}
+	}
+
+	// writable only if no readonly flag
+	if(!(flag & SHM_RDONLY))
+		perm |= PTE_W;
+
+	for(int i = 0; i < npages; i++) {
+		if(mappages(p->pgdir, (char *)shmaddr + i * PGSIZE, PGSIZE, V2P(seg->pa[i]), perm) < 0) {
+			//unmap the mapped pages
+			release(&shmtable.lock);
+			return (void *)-1;
+		}
+	}
+
+	// record va data in proc
+	for( int i = 0; i < npages; i++) {
+		if(p->shmid[i] = -1) {
+			p->shmid[i] = shmid;
+			p->shm_va[i] = shmaddr;
+			break;
+		}
+	}
+
+	// change struct shmid_ds[shmid] as well
+	
+	s->shm_nattch++;
+	s->shm_lpid = p->pid;
+
+	release(&shmtable.lock);
+	return shmaddr;
+}
+
+void
 *sys_shmat(void)
 {
-	return 0;// temp
+	int shmid, flag;
+	void *addr; // how to get this as argptr makes valid address within proc()->sz which will be lesser than HEAPLIMIT
+	if(argint(0, &shmid) < 0 || argptr(1, sizeof(addr)) < 0 || rgint(2, &flag) < 0)
+		return -1;
+
+	return shmat(shmid, addr, flag);
 }
 
 int

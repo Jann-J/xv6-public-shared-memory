@@ -51,8 +51,8 @@ struct proc {
   char name[16];               // Process name (debugging)
 
   // shared memory
-  void *shm_va[NPROC];		//base address of each shared memory mapping
-  int shmid[NPROC];		// shmid of the shared memory
+  void *shm_va[SHM_MAX];		//base address of each shared memory mapping
+  int shmid[SHM_MAX];		// shmid of the shared memory
 
 };
 

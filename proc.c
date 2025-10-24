@@ -1,7 +1,10 @@
 #include "types.h"
 #include "defs.h"
 #include "param.h"
-#include "shm.h" //has mmu.h, spinlock.h and memlayout.h required for proc.c
+#include "mmu.h"
+#include "spinlock.h"
+#include "memlayout.h"
+#include "shm.h"
 #include "x86.h"
 #include "proc.h"
 
@@ -213,7 +216,7 @@ fork(void)
 
   safestrcpy(np->name, curproc->name, sizeof(curproc->name));
 
-  // copy shared memory info
+  // Copy shared memory info
   for(i = 0; i < NPROC; i++){
 	np->shm_va[i] = curproc->shm_va[i];
 	np->shmid[i] = curproc->shmid[i];

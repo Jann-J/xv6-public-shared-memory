@@ -1,11 +1,10 @@
-#include "memlayout.h"
-#include "mmu.h"
-#include "spinlock.h"
-
+// for this file we will need mmu.h spinlock.h and types.h above this
 #define SHM_MAX		16 //change later
 #define SHM_SEG_MAX	0x100000
 #define SHM_PAGES_MAX	(SHM_SEG_MAX / PGSIZE)
 
+//permission flags
+#define SHM_RDONLY	010000 
 #define SHM_KEY_INVALID	-1
 struct ipc_perm {
 	int		key;		/* Key supplied to shmget() */
