@@ -19,7 +19,7 @@ struct shmid_ds {
 	int		shm_cpid;		/* PID of creator */
 	int		shm_lpid;		/* PID of last shmat(2)/shmdt(2) */
 	uint		shm_nattch;		/* No. of current attaches */
-
+	
 	char		*pa[SHM_PAGES_MAX];	/* physical addresses of the segment*/
 	int 		used;			/* 0 = free, 1 = used*/
 };

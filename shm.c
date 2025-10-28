@@ -217,10 +217,60 @@ void
 }
 
 int
-sys_shmdt(void)
+sys_shmdt(void *addr)
 {
-	cprintf("sys_shmdt called\n");
-	return 0; // temp
+	struct proc *p = myproc();
+	struct shmid_ds *s;
+	
+	if(addr == 0){
+		return -1;
+	}
+
+	acquire(&shmtable.lock);
+
+	for(int i = 0; i < SHM_MAX; i++){
+		if(p->shm_va[i] == addr && p->shmid[i] != -1){
+			// detach this shared memory
+			int shmid = p->shmid[i];
+			if(shmid < 0 | shmid >= SHM_MAX){
+				release(&shmtable.lock);
+				return -1;
+			}
+		
+			s = &shmtable.shm[shmid];
+
+			if(s->used != 1){
+				release(&shmtable.lock);
+				return -1;
+			}	
+
+			s->shm_lpid = p->pid;
+	        // s.shm_dtime = currtime
+			s->shm_nattch--;
+
+			if(s->shm_nattch == 0){
+				//delete the segment and kfree pages
+
+				s->used = 0; // used = 0 = free
+				s->shm_perm.key = 0;
+				s->shm_perm.mode = 0;
+				s->shm_perm.seq++;
+				s->shm_segsz = 0;
+				s->shm_cpid = -1;
+				s->shm_lpid = -1;
+			}
+			
+			
+			acquire(&p->lock);            
+    		//rmv page table mappings from process pgdir
+			p->shm_va[i] = 0;
+			p->shmid[i] = -1;
+		    release(&p->lock);
+			
+		}
+	}
+    release(&shmtable.lock);
+	return 0; 
 }
 
 int
