@@ -187,7 +187,8 @@ void            switchuvm(struct proc*);
 void            switchkvm(void);
 int             copyout(pde_t*, uint, void*, uint);
 void            clearpteu(pde_t *pgdir, char *uva);
-
+int		mappages(pde_t *pgdir, void *va, uint size, uint pa, int perm);
+void		uvmunmap(pde_t *pgdir, char *va, int npages, int do_free);
 //shm.c
 void		shminit(void);
 // number of elements in fixed-size array

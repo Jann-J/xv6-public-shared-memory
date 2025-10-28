@@ -4,7 +4,7 @@
 #define SHM_PAGES_MAX	(SHM_SEG_MAX / PGSIZE)
 
 //permission flags
-#define SHM_RDONLY	010000 
+#define SHM_RDONLY	010000
 #define SHM_KEY_INVALID	-1
 struct ipc_perm {
 	int		key;		/* Key supplied to shmget() */

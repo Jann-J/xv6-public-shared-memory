@@ -1,3 +1,4 @@
+#define PROC_SHM_MAX 16
 // Per-CPU state
 struct cpu {
   uchar apicid;                // Local APIC ID
@@ -51,8 +52,8 @@ struct proc {
   char name[16];               // Process name (debugging)
 
   // shared memory
-  void *shm_va[SHM_MAX];		//base address of each shared memory mapping
-  int shmid[SHM_MAX];		// shmid of the shared memory
+  void *shm_va[PROC_SHM_MAX];		//base address of each shared memory mapping
+  int shmid[PROC_SHM_MAX];		// shmid of the shared memory
 
 };
 
