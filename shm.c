@@ -274,8 +274,35 @@ sys_shmdt(void *addr)
 }
 
 int
-sys_shmctl(void)
+sys_shmctl(int shmid, int cmd, struct shmid_ds *buf)
 {
-	cprintf("sys_shmctl called\n");
+	if(argint(0, &shmid) < 0 || argptr(1, sizeof(addr)) < 0 || rgint(2, &flag) < 0)
+		return -1;
+	struct shmid_ds *s;
+
+	if(shmid >= SHM_MAX)
+		return -1;
+
+	acquire(&shmtable.lock);
+	s = &shmtable.shm[shmid];
+
+	if(cmd == IPC_RMID){
+		if(s->shm_nattch == 0){
+				//delete the segment and kfree pages
+
+				s->used = 0; // used = 0 = free
+				s->shm_perm.key = 0;
+				s->shm_perm.mode = 0;
+				s->shm_perm.seq++;
+				s->shm_segsz = 0;
+				s->shm_cpid = -1;
+				s->shm_lpid = -1;
+		}	
+		else{
+			s->to_be_destroyed = 1; // mark for deletion
+		}
+		release(&shmtable.lock);
+        return 0;
+	}
 	return 0; // temp
 }
