@@ -254,9 +254,8 @@ void
 	return shmat(shmid, addr, flag);
 }
 
-int
-sys_shmdt(void *addr)
-{
+int shmdt(void *addr){
+	
 	struct proc *p = myproc();
 	struct shmid_ds *s;
 	
@@ -270,7 +269,7 @@ sys_shmdt(void *addr)
 		if(p->shm_va[i] == addr && p->shmid[i] != -1){
 			// detach this shared memory
 			int shmid = p->shmid[i];
-			if(shmid < 0 | shmid >= SHM_MAX){
+			if(shmid < 0 || shmid >= SHM_MAX){
 				release(&shmtable.lock);
 				return -1;
 			}
@@ -299,11 +298,11 @@ sys_shmdt(void *addr)
 			}
 			
 			
-			acquire(&p->lock);            
+			//acquire(&ptable->lock);            
     		//rmv page table mappings from process pgdir
 			p->shm_va[i] = 0;
 			p->shmid[i] = -1;
-		    release(&p->lock);
+		    //release(&ptable->lock);
 			
 		}
 	}
@@ -311,11 +310,19 @@ sys_shmdt(void *addr)
 	return 0; 
 }
 
-int
-sys_shmctl(int shmid, int cmd, struct shmid_ds *buf)
+void 
+*sys_shmdt(void)
 {
-	if(argint(0, &shmid) < 0 || argptr(1, sizeof(addr)) < 0 || rgint(2, &flag) < 0)
-		return -1;
+	char *addr;
+	if(argptr(0, &addr, sizeof(addr)) < 0)
+		return (void*)-1;
+
+	return (void*)shmdt(addr);
+}
+
+int
+shmctl(int shmid, int cmd, struct shmid_ds *buf)
+{
 	struct shmid_ds *s;
 
 	if(shmid >= SHM_MAX)
@@ -344,3 +351,15 @@ sys_shmctl(int shmid, int cmd, struct shmid_ds *buf)
 	}
 	return 0; // temp
 }
+
+void
+*sys_shmctl(void){
+	int shmid, cmd;
+	struct shmid_ds *buf;
+	if(argint(0, &shmid) < 0 || argint(1, &cmd) < 0 || argptr(2, (void*)&buf, sizeof(*buf)) < 0)
+		return (void*)-1;
+
+	return (void*)shmctl(shmid, cmd, buf);
+}
+
+
