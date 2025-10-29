@@ -4,6 +4,7 @@
 #include "mmu.h"
 #include "spinlock.h"
 #include "memlayout.h"
+#include "shm.h"
 #include "stat.h"
 #include "proc.h"
 #include "ipc.h"
@@ -40,7 +41,7 @@ int find_shm_by_key(int key)
 
 /* returns shmid if shm is created or exists else returns -1*/
 int
-shmget(uint key, uint size, int flag) {
+shmget(uint key, uint size, int shmflg) {
 	int found, shmi, num_pages;
 	char *pa;
 	acquire(&shmtable.lock);
@@ -50,7 +51,7 @@ shmget(uint key, uint size, int flag) {
 	if(found != -1) {
 
 		// IPC_CREAT | IPC_EXCL gives error (already exists)
-		if ((flag & IPC_CREAT) && (flag & IPC_EXCL)) {
+		if ((shmflg & IPC_CREAT) && (shmflg & IPC_EXCL)) {
 			release(&shmtable.lock);
 			return -1; // EEXIST
 		}
@@ -59,7 +60,7 @@ shmget(uint key, uint size, int flag) {
 		return found;
 	}
 
-	if (!(flag & IPC_CREAT)) {
+	if (!(shmflg & IPC_CREAT)) {
 		// No create flag gives error
 		release(&shmtable.lock);
 		return -1; //ENOENT
@@ -90,7 +91,7 @@ shmget(uint key, uint size, int flag) {
 	// allocation of physical pages for shared memory
 	for(int i = 0; i < num_pages; i++) {
 		pa = kalloc();
-		if(pa == 0) {
+		if(!pa) {
 			//panic
 			for(int j = 0; j < i; j++)
 				kfree(s->pa[j]);
@@ -110,7 +111,6 @@ shmget(uint key, uint size, int flag) {
 	s->shm_cpid = myproc()->pid;
 	s->shm_lpid = -1;
 	s->shm_nattch = 0;
-
 	release(&shmtable.lock);
 	return shmi;
 }
@@ -128,24 +128,49 @@ sys_shmget(void)
 	return shmget(key, size, flag);
 }
 
+/* finds contigous virtual memory space (page aligned) for size bytes*/
 void
-*findaddr(struct proc *p) {
-	void *va = HEAPLIMIT;
-	
-	for(int i = 0; i < SHM_MAX; i++) {
+*findaddr(struct proc *p, int npages) {
+	uint start, end;
+	uint len = npages * PGSIZE; // length of contigous memory
+	int overlap;
+	start = HEAPLIMIT; // start to look up from heaplimit
+	end = KERNBASE;
+	if(start + len > end)
+		return (void*)-1;
+	for(uint va = start; va + len <= end; va += PGSIZE) {
+		overlap = 0;
+		for (int j = 0; j < SHM_MAX; j++) {
+			if (p->shmid[j] == -1 || p->shm_va[j] == 0)
+				continue;
+			// check if any process overlap the length of virtual shm address space we want
+			struct shmid_ds *s = &shmtable.shm[p->shmid[j]];
+			int att_npages = PGROUNDUP(s->shm_segsz) / PGSIZE;
+			if(att_npages == 0)
+				continue;
+			uint att_start = (uint)p->shm_va[j];
+			uint att_end = att_start + att_npages * PGSIZE;
 
+			if(!(va + len <= att_start || va >= att_end)) {
+				overlap = 1;
+				break;
+			}
+		}
+		if(overlap != 1)
+			return (void*)va;
 	}
+	return (void*)-1;
 }
 
-//#janhavi: for later use INVAL to handle all shmddr and REMAP related errors
 void
-*shmat(int shmid, void *addr, int flag)
+*shmat(int shmid, void *shmaddr, int flag)
 {
 	struct proc *p = myproc();
 	struct shmid_ds *s;
-	int perm = PTE_U;
+	int perm = PTE_U | PTE_P;
+	int npages;
 
-	if(shm < 0 || shmid >= SHM_MAX)
+	if(shmid < 0 || shmid >= SHM_MAX)
 		return (void *)-1;
 
 	acquire(&shmtable.lock);
@@ -171,7 +196,7 @@ void
 		shmaddr = findaddr(p, npages);
 		if(shmaddr == (void*)-1) {
 			release(&shmtable.lock);
-			return (void*);// ENOMEM
+			return (void*)-1;// ENOMEM
 		}
 	}
 
@@ -180,24 +205,37 @@ void
 		perm |= PTE_W;
 
 	for(int i = 0; i < npages; i++) {
-		if(mappages(p->pgdir, (char *)shmaddr + i * PGSIZE, PGSIZE, V2P(seg->pa[i]), perm) < 0) {
-			//unmap the mapped pages
+		cprintf("shmat: attempting map: shmid=%d va=%p page=%d phys=0x%x perm=0x%x\n", shmid, (char*)shmaddr + i*PGSIZE, i, V2P(s->pa[i]), perm);
+		int ret;
+		if((ret = mappages(p->pgdir, (char *)shmaddr + i * PGSIZE, PGSIZE, V2P(s->pa[i]), perm)) < 0) {
+			cprintf("%d\n", ret);
+			// on failure, unmap the mapped pages
+			for (int j = 0; j < i; j++)
+				//uvmunmap(p->pgdir, (char*)shmaddr + j*PGSIZE, 1, 0);
 			release(&shmtable.lock);
 			return (void *)-1;
 		}
 	}
 
 	// record va data in proc
-	for( int i = 0; i < npages; i++) {
-		if(p->shmid[i] = -1) {
-			p->shmid[i] = shmid;
-			p->shm_va[i] = shmaddr;
+	int pi;
+	for(pi = 0; pi < PROC_SHM_MAX; pi++) {
+		if(p->shmid[pi] == -1) {
+			p->shmid[pi] = shmid;
+			p->shm_va[pi] = shmaddr;
 			break;
 		}
 	}
 
 	// change struct shmid_ds[shmid] as well
-	
+	if(pi == SHM_MAX) {
+		// on failure, unmap the mapped pages
+		for (int j = 0; j < pi; j++)
+			//uvmunmap(p->pgdir, (char*)shmaddr + j*PGSIZE, 1, 0);
+		release(&shmtable.lock);
+		return (void *)-1;
+	}
+
 	s->shm_nattch++;
 	s->shm_lpid = p->pid;
 
@@ -209,9 +247,9 @@ void
 *sys_shmat(void)
 {
 	int shmid, flag;
-	void *addr; // how to get this as argptr makes valid address within proc()->sz which will be lesser than HEAPLIMIT
-	if(argint(0, &shmid) < 0 || argptr(1, sizeof(addr)) < 0 || rgint(2, &flag) < 0)
-		return -1;
+	char *addr; // how to get this as argptr makes valid address within proc()->sz which will be lesser than HEAPLIMIT
+	if(argint(0, &shmid) < 0 || argptr(1, &addr, sizeof(addr)) < 0 || argint(2, &flag) < 0)
+		return (void*)-1;
 
 	return shmat(shmid, addr, flag);
 }

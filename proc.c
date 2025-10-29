@@ -114,7 +114,7 @@ found:
   p->context->eip = (uint)forkret;
 
   // shared memory info initialisation
-  for (int i = 0; i < NPROC; i++) {
+  for (int i = 0; i < PROC_SHM_MAX; i++) {
 	p->shm_va[i] = 0;
 	p->shmid[i] = -1;
   }
@@ -217,7 +217,7 @@ fork(void)
   safestrcpy(np->name, curproc->name, sizeof(curproc->name));
 
   // Copy shared memory info
-  for(i = 0; i < NPROC; i++){
+  for(i = 0; i < PROC_SHM_MAX; i++){
 	np->shm_va[i] = curproc->shm_va[i];
 	np->shmid[i] = curproc->shmid[i];
 
