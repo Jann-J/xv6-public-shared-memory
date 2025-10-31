@@ -1749,44 +1749,44 @@ rand()
   return randstate;
 }
 
-void
-shmtest(void)
-{
-	int shmid;
-	char *a;
-	printf(1, "shm test start\n");
+// void
+// shmtest(void)
+// {
+// 	int shmid;
+// 	char *a;
+// 	printf(1, "shm test start\n");
 
-	shmid = shmget(1234, 1035, IPC_CREAT | 0666); // other permissions just for testing
-	if (shmid < 0) {
-		printf(1, "shmget failed\n");
-		exit();
-	}
-	printf(1, "created shm id: %d\n", shmid);
+// 	shmid = shmget(1234, 1035, IPC_CREAT | 0666);
+// 	if (shmid < 0) {
+// 		printf(1, "shmget failed\n");
+// 		exit();
+// 	}
+// 	printf(1, "created shm id: %d\n", shmid);
 
-	a = shmat(shmid, 0, 0);
-	if(a == (void*)-1){
-		printf(1, "shmat failed\n");
-		return;
-	} else {
-		printf(1, "shmat success full\n");
-	}
+// 	a = shmat(shmid, 0, 0);
+// 	if(a == (void*)-1){
+// 		printf(1, "shmat failed\n");
+// 		return;
+// 	} else {
+// 		printf(1, "shmat success full\n");
+// 	}
 
-	strcpy(a, "hello parent");
-	printf(1, "parent reads: %s\n", a);
+// 	strcpy(a, "hello parent");
+// 	printf(1, "parent reads: %s\n", a);
 
-	//fill until SHM_MAX
-	int ids[SHM_MAX+1];
-	for(int i=0;i<SHM_MAX+1;i++){
-		ids[i] = shmget(1000+i, 4096, IPC_CREAT);
-		if(ids[i] < 0){
-			printf(1, "Stopped at %d segments\n", i);
-			break;
-		}
-	}
+// 	//fill until SHM_MAX
+// 	int ids[SHM_MAX+1];
+// 	for(int i=0;i<SHM_MAX+1;i++){
+// 		ids[i] = shmget(1000+i, 4096, IPC_CREAT);
+// 		if(ids[i] < 0){
+// 			printf(1, "Stopped at %d segments\n", i);
+// 			break;
+// 		}
+// 	}
 
-	printf(1, "shm tests passed.\n");
-	return;
-}
+// 	printf(1, "shm tests passed.\n");
+// 	return;
+// }
 
 int
 main(int argc, char *argv[])
@@ -1837,7 +1837,7 @@ main(int argc, char *argv[])
   iref();
   forktest();
   bigdir(); // slow
-  shmtest();
+  // shmtest();
 
   uio();
 

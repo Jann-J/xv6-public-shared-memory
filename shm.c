@@ -30,15 +30,6 @@ shminit(void) {
 	}
 }
 
-int find_shm_by_key(int key)
-{
-	for(int i = 0; i < SHM_MAX; i++) {
-		if(shmtable.shm[i].used == 1 && shmtable.shm[i].shm_perm.key == key)
-			return i+1;
-	}
-	return -1;
-}
-
 /* returns shmid if shm is created or exists else returns -1*/
 int
 shmget(uint key, uint size, int shmflg) {
@@ -334,7 +325,7 @@ sys_shmctl(int shmid, int cmd, struct shmid_ds *buf)
 				s->shm_lpid = -1;
 		}	
 		else{
-			s->to_be_destroyed = 1; // mark for deletion
+			s->to_be_destroyed = 1;
 		}
 		release(&shmtable.lock);
         return 0;
