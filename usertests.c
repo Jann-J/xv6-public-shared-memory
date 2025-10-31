@@ -1774,6 +1774,12 @@ shmtest(void)
 	strcpy(a, "hello parent");
 	printf(1, "parent reads: %s\n", a);
 
+  if (shmdt(a) < 0) {
+		printf(1, "shmdt failed\n");
+	} else {
+		printf(1, "shmdt successful, detached shared memory.\n");
+	}
+  printf(1, "Trying to read after detach (may crash if correctly unmapped)...\n");
 	//fill until SHM_MAX
 	int ids[SHM_MAX+1];
 	for(int i=0;i<SHM_MAX+1;i++){
@@ -1782,6 +1788,31 @@ shmtest(void)
 			printf(1, "Stopped at %d segments\n", i);
 			break;
 		}
+	}
+
+  struct shmid_ds buf;
+
+	printf(1, "\n--- Testing shmctl IPC_STAT ---\n");
+	if (shmctl(shmid, IPC_STAT, &buf) < 0) {
+		printf(1, "IPC_STAT failed\n");
+	} else {
+		printf(1, "IPC_STAT success: size=%d nattch=%d key=%d mode=%d\n",
+			buf.shm_segsz, buf.shm_nattch, buf.shm_perm.key, buf.shm_perm.mode);
+	}
+
+	printf(1, "\n--- Testing shmctl IPC_SET ---\n");
+	buf.shm_perm.mode = 0777; // modify mode
+	if (shmctl(shmid, IPC_SET, &buf) < 0) {
+		printf(1, "IPC_SET failed\n");
+	} else {
+		printf(1, "IPC_SET success: updated mode to %d\n", buf.shm_perm.mode);
+	}
+
+	printf(1, "\n--- Testing shmctl IPC_RMID ---\n");
+	if (shmctl(shmid, IPC_RMID, 0) < 0) {
+		printf(1, "IPC_RMID failed\n");
+	} else {
+		printf(1, "IPC_RMID success: segment marked/removed.\n");
 	}
 
 	printf(1, "shm tests passed.\n");

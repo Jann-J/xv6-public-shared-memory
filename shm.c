@@ -331,8 +331,9 @@ shmctl(int shmid, int cmd, struct shmid_ds *buf)
 	acquire(&shmtable.lock);
 	s = &shmtable.shm[shmid];
 
-	if(cmd == IPC_RMID){
-		if(s->shm_nattch == 0){
+	switch(cmd){
+		case IPC_RMID:
+			if(s->shm_nattch == 0){
 				//delete the segment and kfree pages
 
 				s->used = 0; // used = 0 = free
@@ -342,14 +343,36 @@ shmctl(int shmid, int cmd, struct shmid_ds *buf)
 				s->shm_segsz = 0;
 				s->shm_cpid = -1;
 				s->shm_lpid = -1;
-		}	
-		else{
-			s->to_be_destroyed = 1; // mark for deletion
-		}
-		release(&shmtable.lock);
-        return 0;
+			}	
+			else{
+				s->to_be_destroyed = 1; // mark for deletion
+			}
+			
+			break;
+
+		case IPC_STAT:
+			// copy data to buf
+			if(copyout(myproc()->pgdir, (uint)buf, (char*)s, sizeof(struct shmid_ds)) < 0){
+				release(&shmtable.lock);
+				return -1;
+			}
+			break;
+
+		case IPC_SET:
+			struct shmid_ds tmp;
+        	// copy user data into temp kernel struct cpoyin
+        	memmove(&tmp, buf, sizeof(struct shmid_ds));
+        	// update only allowed fields
+        	s->shm_perm.mode = tmp.shm_perm.mode;
+        	break;
+		
+			default:
+        		release(&shmtable.lock);
+        		return -1;
 	}
-	return 0; // temp
+
+	release(&shmtable.lock);
+    return 0;
 }
 
 void
