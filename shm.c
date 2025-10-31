@@ -205,13 +205,12 @@ void
 		perm |= PTE_W;
 
 	for(int i = 0; i < npages; i++) {
-		cprintf("shmat: attempting map: shmid=%d va=%p page=%d phys=0x%x perm=0x%x\n", shmid, (char*)shmaddr + i*PGSIZE, i, V2P(s->pa[i]), perm);
 		int ret;
 		if((ret = mappages(p->pgdir, (char *)shmaddr + i * PGSIZE, PGSIZE, V2P(s->pa[i]), perm)) < 0) {
 			cprintf("%d\n", ret);
 			// on failure, unmap the mapped pages
 			for (int j = 0; j < i; j++)
-				//uvmunmap(p->pgdir, (char*)shmaddr + j*PGSIZE, 1, 0);
+				//uvmunmap
 			release(&shmtable.lock);
 			return (void *)-1;
 		}
@@ -231,7 +230,7 @@ void
 	if(pi == SHM_MAX) {
 		// on failure, unmap the mapped pages
 		for (int j = 0; j < pi; j++)
-			//uvmunmap(p->pgdir, (char*)shmaddr + j*PGSIZE, 1, 0);
+			//uvmunmap
 		release(&shmtable.lock);
 		return (void *)-1;
 	}
@@ -283,12 +282,10 @@ sys_shmdt(void *addr)
 			}	
 
 			s->shm_lpid = p->pid;
-	        // s.shm_dtime = currtime
 			s->shm_nattch--;
 
 			if(s->shm_nattch == 0){
 				//delete the segment and kfree pages
-
 				s->used = 0; // used = 0 = free
 				s->shm_perm.key = 0;
 				s->shm_perm.mode = 0;
@@ -300,7 +297,7 @@ sys_shmdt(void *addr)
 			
 			
 			acquire(&p->lock);            
-    		//rmv page table mappings from process pgdir
+			//rmv page table mappings from process pgdir
 			p->shm_va[i] = 0;
 			p->shmid[i] = -1;
 		    release(&p->lock);
