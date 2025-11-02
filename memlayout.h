@@ -8,7 +8,7 @@
 #define KERNBASE 0x80000000         // First kernel virtual address
 #define KERNLINK (KERNBASE+EXTMEM)  // Address where kernel is linked
 
-// Upper limit of user heap space; memory above this (up to KERNBASE)
+// Upper limit of user heap space till KERNBASE
 // is reserved for shared memory
 #define HEAPLIMIT 0x70000000
 

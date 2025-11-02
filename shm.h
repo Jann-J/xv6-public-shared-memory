@@ -10,6 +10,7 @@
 //permission flags
 #define SHM_RDONLY	010000
 #define SHM_KEY_INVALID	-1
+
 struct ipc_perm {
 	int		key;		/* Key supplied to shmget() */
 	unsigned short	mode;		/* Permissions + SHM_DEST and
@@ -23,10 +24,9 @@ struct shmid_ds {
 	int		shm_cpid;		/* PID of creator */
 	int		shm_lpid;		/* PID of last shmat(2)/shmdt(2) */
 	uint		shm_nattch;		/* No. of current attaches */
-	//time_t dtime; time dettached
 	char		*pa[SHM_PAGES_MAX];	/* physical addresses of the segment*/
 	int 		used;			/* 0 = free, 1 = used*/
-	int to_be_destroyed;		/* 1 = marked for deletion in ipctl*/
+	int		to_be_destroyed;	/* 1 = marked for deletion in ipctl*/
 };
 
 struct shm_table {

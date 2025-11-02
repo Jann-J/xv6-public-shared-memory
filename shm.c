@@ -8,6 +8,7 @@
 #include "stat.h"
 #include "proc.h"
 #include "ipc.h"
+#include "erno.h"
 
 struct shm_table shmtable;
 
@@ -17,14 +18,14 @@ shminit(void) {
 	initlock(&shmtable.lock, "shmtable");
 	for(int i = 0; i < SHM_MAX; i++) {
 		struct shmid_ds *s = &shmtable.shm[i];
-		s->used = 0;		// not used
-		s->shm_perm.key = 0;	// key is not set
-		s->shm_perm.mode = 0;	// not permissions
+		s->used = 0;
+		s->shm_perm.key = 0;
+		s->shm_perm.mode = 0;
 		s->shm_perm.seq = 0;
 		s->shm_segsz = 0;
-		s->shm_cpid = -1;	//pid of creator
-		s->shm_lpid = -1;	//pid of process that mapped or unmapped it
-		s->shm_nattch = 0;	// 0 attached processes
+		s->shm_cpid = -1;
+		s->shm_lpid = -1;
+		s->shm_nattch = 0;
 		for (int j = 0; j < SHM_PAGES_MAX; j++)
 			s->pa[j] = 0;
 	}
@@ -40,6 +41,7 @@ int find_shm_by_key(int key)
 }
 
 /* returns shmid if shm is created or exists else returns -1*/
+// janhavi: look at EACCESS -> ipc_perm
 int
 shmget(uint key, uint size, int shmflg) {
 	int found, shmi, num_pages;
@@ -49,21 +51,21 @@ shmget(uint key, uint size, int shmflg) {
 	found = find_shm_by_key(key);
 
 	if(found != -1) {
-
-		// IPC_CREAT | IPC_EXCL gives error (already exists)
 		if ((shmflg & IPC_CREAT) && (shmflg & IPC_EXCL)) {
 			release(&shmtable.lock);
-			return -1; // EEXIST
+			return EEXIST;
 		}
-
+		if(size > shmtable.shm[found].shm_segsz) {
+			release(&shmtable.lock);
+			return EINVAL;
+		}
 		release(&shmtable.lock);
 		return found;
 	}
 
 	if (!(shmflg & IPC_CREAT)) {
-		// No create flag gives error
 		release(&shmtable.lock);
-		return -1; //ENOENT
+		return ENOENT;
 	}
 
 	//can create a shm segment
@@ -73,30 +75,26 @@ shmget(uint key, uint size, int shmflg) {
 			break;
 		}
 	}
-
 	if(shmi == SHM_MAX) {
 		release(&shmtable.lock);
-		//panic
-		return -1;
+		return ENOSPC;
 	}
 
 	num_pages = PGROUNDUP(size) / PGSIZE;
 	if(num_pages > SHM_PAGES_MAX) {
-		//panic
 		release(&shmtable.lock);
-		return -1;
+		return ENOSPC;
 	}
 
 	struct shmid_ds *s = &shmtable.shm[shmi];
-	// allocation of physical pages for shared memory
+
 	for(int i = 0; i < num_pages; i++) {
 		pa = kalloc();
 		if(!pa) {
-			//panic
 			for(int j = 0; j < i; j++)
 				kfree(s->pa[j]);
 			release(&shmtable.lock);
-			return -1;
+			return ENOMEM;
 		}
 		memset(pa, 0, PGSIZE);
 		s->pa[i] = pa;
@@ -115,27 +113,16 @@ shmget(uint key, uint size, int shmflg) {
 	return shmi;
 }
 
-int
-sys_shmget(void)
-{
-	int key, size, flag;
-	if(argint(0, &key) < 0 || argint(1, &size) < 0 || argint(2, &flag) < 0)
-		return -1;
-
-	if(size <= 0 || size > SHM_SEG_MAX)
-		return -1;
-
-	return shmget(key, size, flag);
-}
-
-/* finds contigous virtual memory space (page aligned) for size bytes*/
+/* finds contigous virtual memory space (page aligned) for n-pages bytes*/
 void
 *findaddr(struct proc *p, int npages) {
 	uint start, end;
-	uint len = npages * PGSIZE; // length of contigous memory
+	uint len = npages * PGSIZE;
 	int overlap;
+
 	start = HEAPLIMIT; // start to look up from heaplimit
 	end = KERNBASE;
+
 	if(start + len > end)
 		return (void*)-1;
 	for(uint va = start; va + len <= end; va += PGSIZE) {
@@ -204,17 +191,9 @@ void
 	if(!(flag & SHM_RDONLY))
 		perm |= PTE_W;
 
-	for(int i = 0; i < npages; i++) {
-		cprintf("shmat: attempting map: shmid=%d va=%p page=%d phys=0x%x perm=0x%x\n", shmid, (char*)shmaddr + i*PGSIZE, i, V2P(s->pa[i]), perm);
-		int ret;
-		if((ret = mappages(p->pgdir, (char *)shmaddr + i * PGSIZE, PGSIZE, V2P(s->pa[i]), perm)) < 0) {
-			cprintf("%d\n", ret);
-			// on failure, unmap the mapped pages
-			for (int j = 0; j < i; j++)
-				//uvmunmap(p->pgdir, (char*)shmaddr + j*PGSIZE, 1, 0);
-			release(&shmtable.lock);
-			return (void *)-1;
-		}
+	if(allocshmuvm(p->pgdir, shmaddr, s->pa, npages, perm) < 0) {
+		release(&shmtable.lock);
+		return (void*)-1;
 	}
 
 	// record va data in proc
@@ -229,9 +208,9 @@ void
 
 	// change struct shmid_ds[shmid] as well
 	if(pi == SHM_MAX) {
-		// on failure, unmap the mapped pages
+		// shift this to vm.c some how
 		for (int j = 0; j < pi; j++)
-			//uvmunmap(p->pgdir, (char*)shmaddr + j*PGSIZE, 1, 0);
+			//uvmunmap
 		release(&shmtable.lock);
 		return (void *)-1;
 	}
@@ -254,86 +233,76 @@ void
 	return shmat(shmid, addr, flag);
 }
 
-int shmdt(void *addr){
-	
+int
+sys_shmdt(void *addr)
+{
 	struct proc *p = myproc();
 	struct shmid_ds *s;
 	
-	if(addr == 0){
-		return -1;
-	}
+// 	if(addr == 0){
+// 		return -1;
+// 	}
 
-	acquire(&shmtable.lock);
+// 	acquire(&shmtable.lock);
 
 	for(int i = 0; i < SHM_MAX; i++){
 		if(p->shm_va[i] == addr && p->shmid[i] != -1){
 			// detach this shared memory
 			int shmid = p->shmid[i];
-			if(shmid < 0 || shmid >= SHM_MAX){
+			if(shmid < 0 | shmid >= SHM_MAX){
 				release(&shmtable.lock);
 				return -1;
 			}
 		
-			s = &shmtable.shm[shmid];
+// 			s = &shmtable.shm[shmid];
 
-			if(s->used != 1){
-				release(&shmtable.lock);
-				return -1;
-			}	
+// 			if(s->used != 1){
+// 				release(&shmtable.lock);
+// 				return -1;
+// 			}
 
-			s->shm_lpid = p->pid;
-	        // s.shm_dtime = currtime
-			s->shm_nattch--;
+// 			s->shm_lpid = p->pid;
+// 			s->shm_nattch--;
 
-			if(s->shm_nattch == 0){
-				//delete the segment and kfree pages
-
-				s->used = 0; // used = 0 = free
-				s->shm_perm.key = 0;
-				s->shm_perm.mode = 0;
-				s->shm_perm.seq++;
-				s->shm_segsz = 0;
-				s->shm_cpid = -1;
-				s->shm_lpid = -1;
-			}
+// 			if(s->shm_nattch == 0){
+// 				//delete the segment and kfree pages
+// 				s->used = 0; // used = 0 = free
+// 				s->shm_perm.key = 0;
+// 				s->shm_perm.mode = 0;
+// 				s->shm_perm.seq++;
+// 				s->shm_segsz = 0;
+// 				s->shm_cpid = -1;
+// 				s->shm_lpid = -1;
+// 			}
 			
 			
-			//acquire(&ptable->lock);            
+			acquire(&p->lock);            
     		//rmv page table mappings from process pgdir
 			p->shm_va[i] = 0;
 			p->shmid[i] = -1;
-		    //release(&ptable->lock);
+		    release(&p->lock);
 			
-		}
-	}
-    release(&shmtable.lock);
-	return 0; 
-}
-
-void 
-*sys_shmdt(void)
-{
-	char *addr;
-	if(argptr(0, &addr, sizeof(addr)) < 0)
-		return (void*)-1;
-
-	return (void*)shmdt(addr);
-}
+// 		}
+// 	}
+//     release(&shmtable.lock);
+// 	return 0;
+// }
 
 int
-shmctl(int shmid, int cmd, struct shmid_ds *buf)
+sys_shmctl(int shmid, int cmd, struct shmid_ds *buf)
 {
+	if(argint(0, &shmid) < 0 || argptr(1, sizeof(addr)) < 0 || rgint(2, &flag) < 0)
+		return -1;
 	struct shmid_ds *s;
 
-	if(shmid >= SHM_MAX)
-		return -1;
+// 	if(shmid >= SHM_MAX)
+// 		return -1;
 
-	acquire(&shmtable.lock);
-	s = &shmtable.shm[shmid];
+// 	acquire(&shmtable.lock);
+// 	s = &shmtable.shm[shmid];
 
-	switch(cmd){
-		case IPC_RMID:
-			if(s->shm_nattch == 0){
+	if(cmd == IPC_RMID){
+		if(s->shm_nattch == 0){
 				//delete the segment and kfree pages
 
 				s->used = 0; // used = 0 = free
@@ -343,46 +312,12 @@ shmctl(int shmid, int cmd, struct shmid_ds *buf)
 				s->shm_segsz = 0;
 				s->shm_cpid = -1;
 				s->shm_lpid = -1;
-			}	
-			else{
-				s->to_be_destroyed = 1; // mark for deletion
-			}
-			
-			break;
-
-		case IPC_STAT:
-			// copy data to buf
-			if(copyout(myproc()->pgdir, (uint)buf, (char*)s, sizeof(struct shmid_ds)) < 0){
-				release(&shmtable.lock);
-				return -1;
-			}
-			break;
-
-		case IPC_SET:
-			struct shmid_ds tmp;
-        	// copy user data into temp kernel struct cpoyin
-        	memmove(&tmp, buf, sizeof(struct shmid_ds));
-        	// update only allowed fields
-        	s->shm_perm.mode = tmp.shm_perm.mode;
-        	break;
-		
-			default:
-        		release(&shmtable.lock);
-        		return -1;
+		}	
+		else{
+			s->to_be_destroyed = 1; // mark for deletion
+		}
+		release(&shmtable.lock);
+        return 0;
 	}
-
-	release(&shmtable.lock);
-    return 0;
+	return 0; // temp
 }
-
-void
-*sys_shmctl(void){
-	int shmid, cmd;
-	struct shmid_ds *buf;
-	if(argint(0, &shmid) < 0 || argint(1, &cmd) < 0 || argptr(2, (void*)&buf, sizeof(*buf)) < 0)
-		return (void*)-1;
-
-	return (void*)shmctl(shmid, cmd, buf);
-}
-
-
