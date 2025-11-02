@@ -217,92 +217,80 @@ void
 
 	s->shm_nattch++;
 	s->shm_lpid = p->pid;
-
+	
 	release(&shmtable.lock);
 	return shmaddr;
 }
 
-void
-*sys_shmat(void)
-{
-	int shmid, flag;
-	char *addr; // how to get this as argptr makes valid address within proc()->sz which will be lesser than HEAPLIMIT
-	if(argint(0, &shmid) < 0 || argptr(1, &addr, sizeof(addr)) < 0 || argint(2, &flag) < 0)
-		return (void*)-1;
 
-	return shmat(shmid, addr, flag);
-}
 
 int
-sys_shmdt(void *addr)
+shmdt(void *addr)
 {
 	struct proc *p = myproc();
 	struct shmid_ds *s;
 	
-// 	if(addr == 0){
-// 		return -1;
-// 	}
+ 	if(addr == 0){
+ 		return -1;
+ 	}
 
-// 	acquire(&shmtable.lock);
+	acquire(&shmtable.lock);
 
 	for(int i = 0; i < SHM_MAX; i++){
 		if(p->shm_va[i] == addr && p->shmid[i] != -1){
 			// detach this shared memory
 			int shmid = p->shmid[i];
-			if(shmid < 0 | shmid >= SHM_MAX){
+			if(shmid < 0 || shmid >= SHM_MAX){
 				release(&shmtable.lock);
 				return -1;
 			}
 		
-// 			s = &shmtable.shm[shmid];
+ 			s = &shmtable.shm[shmid];
 
-// 			if(s->used != 1){
-// 				release(&shmtable.lock);
-// 				return -1;
-// 			}
+ 			if(s->used != 1){
+ 				release(&shmtable.lock);
+ 				return -1;
+ 			}
 
-// 			s->shm_lpid = p->pid;
-// 			s->shm_nattch--;
+ 			s->shm_lpid = p->pid;
+ 			s->shm_nattch--;
 
-// 			if(s->shm_nattch == 0){
-// 				//delete the segment and kfree pages
-// 				s->used = 0; // used = 0 = free
-// 				s->shm_perm.key = 0;
-// 				s->shm_perm.mode = 0;
-// 				s->shm_perm.seq++;
-// 				s->shm_segsz = 0;
-// 				s->shm_cpid = -1;
-// 				s->shm_lpid = -1;
-// 			}
+ 			if(s->shm_nattch == 0){
+ 				//delete the segment and kfree pages
+ 				s->used = 0; // used = 0 = free
+ 				s->shm_perm.key = 0;
+ 				s->shm_perm.mode = 0;
+ 				s->shm_perm.seq++;
+ 				s->shm_segsz = 0;
+ 				s->shm_cpid = -1;
+ 				s->shm_lpid = -1;
+ 			}
 			
 			
-			acquire(&p->lock);            
+			//acquire(&p->lock);            
     		//rmv page table mappings from process pgdir
 			p->shm_va[i] = 0;
 			p->shmid[i] = -1;
-		    release(&p->lock);
-			
-// 		}
-// 	}
-//     release(&shmtable.lock);
-// 	return 0;
-// }
+		    //release(&p->lock);
+			release(&shmtable.lock);
+ 			return 0;
+ 		}
+ 	}
+    release(&shmtable.lock);
+ 	return -1;
+}
 
 int
-sys_shmctl(int shmid, int cmd, struct shmid_ds *buf)
+shmctl(int shmid, int cmd, struct shmid_ds *buf)
 {
-	if(argint(0, &shmid) < 0 || argptr(1, sizeof(addr)) < 0 || rgint(2, &flag) < 0)
-		return -1;
 	struct shmid_ds *s;
-
-// 	if(shmid >= SHM_MAX)
-// 		return -1;
-
-// 	acquire(&shmtable.lock);
-// 	s = &shmtable.shm[shmid];
-
-	if(cmd == IPC_RMID){
-		if(s->shm_nattch == 0){
+	if(shmid >= SHM_MAX) return -1;
+	acquire(&shmtable.lock);
+	s = &shmtable.shm[shmid];
+	
+	switch(cmd){ 
+		case IPC_RMID:
+			if(s->shm_nattch == 0){
 				//delete the segment and kfree pages
 
 				s->used = 0; // used = 0 = free
@@ -312,12 +300,32 @@ sys_shmctl(int shmid, int cmd, struct shmid_ds *buf)
 				s->shm_segsz = 0;
 				s->shm_cpid = -1;
 				s->shm_lpid = -1;
-		}	
-		else{
-			s->to_be_destroyed = 1; // mark for deletion
-		}
-		release(&shmtable.lock);
-        return 0;
+			}	
+			else{
+				s->to_be_destroyed = 1; // mark for deletion
+			}	
+			break;
+		
+		case IPC_STAT:
+			// copy data to buf
+			if(copyout(myproc()->pgdir, (uint)buf, (char *)s, sizeof(struct shmid_ds)) < 0){
+				release(&shmtable.lock);
+				return -1;		
+			}
+			break;
+		
+		case IPC_SET:
+			//struct shmid_ds tmp; 
+			// copy user data into temp kernel struct cpoyin /
+			// update only allowed fields 
+			//s->shm_perm.mode = tmp.shm_perm.mode; 
+			break; 
+		
+		default: 
+			release(&shmtable.lock);
+			return -1;
 	}
-	return 0; // temp
+	
+	release(&shmtable.lock);
+    return 0; 
 }

@@ -39,10 +39,18 @@ void
 
 int
 sys_shmdt(void) {
-	return 0;
+        char *addr;
+        if(argptr(0, &addr, sizeof(addr)) < 0)
+           return -1;
+	return shmdt(addr);
 }
 
 int
 sys_shmctl(void) {
-	return 0;
+        int shmid, cmd;
+        struct shmid_ds *buf;
+        if(argint(0, &shmid) < 0 || argint(1, &cmd) < 0 || argptr(2, (void*)&buf, sizeof(*buf)) < 0)
+                return -1;
+
+        return shmctl(shmid, cmd, buf);
 }

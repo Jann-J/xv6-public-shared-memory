@@ -9,6 +9,7 @@ struct spinlock;
 struct sleeplock;
 struct stat;
 struct superblock;
+struct shmid_ds;
 
 // bio.c
 void            binit(void);
@@ -192,5 +193,7 @@ void            clearpteu(pde_t *pgdir, char *uva);
 void		shminit(void);
 int		shmget(uint, uint, int);
 void*		shmat(int, void*, int);
+int         shmdt(void*);
+int         shmctl(int, int, struct shmid_ds*);
 // number of elements in fixed-size array
 #define NELEM(x) (sizeof(x)/sizeof((x)[0]))
