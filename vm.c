@@ -4,8 +4,11 @@
 #include "x86.h"
 #include "memlayout.h"
 #include "mmu.h"
+#include "spinlock.h"
+#include "shm.h"
 #include "proc.h"
 #include "elf.h"
+#include "erno.h"
 
 extern char data[];  // defined by kernel.ld
 pde_t *kpgdir;  // for use in scheduler()
@@ -57,7 +60,7 @@ walkpgdir(pde_t *pgdir, const void *va, int alloc)
 // Create PTEs for virtual addresses starting at va that refer to
 // physical addresses starting at pa. va and size might not
 // be page-aligned.
-int
+static int
 mappages(pde_t *pgdir, void *va, uint size, uint pa, int perm)
 {
   char *a, *last;
@@ -248,44 +251,19 @@ allocuvm(pde_t *pgdir, uint oldsz, uint newsz)
   return newsz;
 }
 
+// unmapes n-pages from vm
 int
-allocshmuvm(pde_t *pgdir, uint oldsz, uint newsz, uint pa)
-{
-	char *mem;
-	uint a;
-
-	if(newsz >= KERNBASE || newsz < HEAPLIMIT)
-		return 0;
-
-	if(newsz < oldsz)
-		return oldsz;
-
-	a = PGROUNDUP(oldsz);
-
-	for(; a < newsz; a += PGSIZE){
-		if(pa == 0){ //that pa doesnt not exist that means first time mapping of a process to that shmem
-			mem = kalloc(); // getting memory from HEAPLIMIT to KERNBASE
-			if(mem == 0){
-				cprintf("allocshmuvm out of memory\n");
-				deallocshmuvm(pgdir, newsz, oldsz, 0);
-				return 0;
+allocshmuvm(pde_t *pgdir, void *va, char **pa, int npages, int perm) {
+	for(int i = 0; i < npages; i++) {
+		if(mappages(pgdir, (char *)va + i * PGSIZE, PGSIZE, V2P(pa[i]), perm) < 0) {
+			for(int j = 0; j < i; j++) {
+				// unmap
+				return ENOMEM;
 			}
-			memset(mem, 0, PGSIZE);
-			if(mappages(pgdir, (char *)a, PGSIZE, V2P(mem), PTE_W|PTE_U) < 0){
-				cprintf("allocshmuvm out of memory (2)\n");
-				deallocshmuvm(pgdir, newsz, oldsz, 0);
-				kfree(mem);
-				return 0;
-			}
-		} else{
-			mem = P2V(pa);    // reuse existing physical page
-			if(mappages(pgdir, (char *)a, PGSIZE, pa, PTE_W | PTE_U) < 0)
-				return 0;
 		}
 	}
-	return newsz;
+	return 0;
 }
-
 
 // Deallocate user pages to bring the process size from oldsz to
 // newsz.  oldsz and newsz need not be page-aligned, nor does newsz
@@ -317,41 +295,38 @@ deallocuvm(pde_t *pgdir, uint oldsz, uint newsz)
   return newsz;
 }
 
-
-// int free tells that last process want to de attach form shmem
-// free = 1 => when all the process detached from shmem so kfree
+// unmaps pages for shared memory
+// or a flag stating to flush all or npages.
 int
-deallocshmuvm(pde_t *pgdir, uint oldsz, uint newsz, uint free)
+deallocshmuvm(pde_t *pgdir, void *va, int npages, int unmap)
 {
-  pte_t *pte;
-  uint a, pa;
+	pte_t *pte;
+	uint pa;
+	char *a, *end;
 
-  if(newsz >= oldsz)
-    return oldsz;
+	if(unmap == 1) {
+		a = (char *)HEAPLIMIT;
+		end = (char *)KERNBASE;
+	} else {
+		a = (char *)va;
+		end = a + npages * PGSIZE;
+	}
 
-  if(newsz < HEAPLIMIT){
-	newsz = HEAPLIMIT;
-  }
+	for(; a < end; a+=PGSIZE) {
+		pte = walkpgdir(pgdir, a, 0);
+		if(!pte || !(*pte & PTE_P))
+			continue; // skipping unmapped pages as of now
+			//return -1;// we cant have betweens unmapped right? only if REMAP is at that location
+		pa = PTE_ADDR(*pte);
+		if(pa == 0)
+			panic("kfree");
+		kfree(P2V(pa));
+		*pte = 0;
+	}
 
-  a = PGROUNDUP(newsz);
-  for(; a  < oldsz; a += PGSIZE){
-    pte = walkpgdir(pgdir, (char*)a, 0);
-    if(!pte)
-      a = PGADDR(PDX(a) + 1, 0, 0) - PGSIZE;
-    else if((*pte & PTE_P) != 0){
-      pa = PTE_ADDR(*pte);
-      if(pa == 0)
-        panic("kfree");
-      char *v = P2V(pa);
-      if(free == 1){
-	kfree(v);
-      }
-
-      *pte = 0;
-    }
-  }
-  return newsz;
+	return 0;
 }
+
 // Free a page table and all the physical memory pages
 // in the user part.
 void
