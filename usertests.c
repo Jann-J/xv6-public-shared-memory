@@ -1774,13 +1774,33 @@ shmtest(void)
 	strcpy(a, "hello parent");
 	printf(1, "parent reads: %s\n", a);
 
-  if (shmdt(a) < 0) {
-		printf(1, "shmdt failed\n");
-	} else {
-		printf(1, "shmdt successful, detached shared memory.\n");
+  int pid = fork();
+
+  if (pid < 0) {
+    printf(1, "fork failed\n");
+    exit();
+  }
+  else if(pid == 0){
+    char *b;
+    b = shmat(shmid, 0, 0);
+    if(b == (void*)-1){
+      printf(1, "child shmat failed\n");
+      exit();
+    } else {
+      printf(1, "child shmat successful\n");
+    }
+    printf(1, "child reads %s\n", b);
+    strcpy(b, "hello child");
+    printf(1, "child wrote %s\n", b);
+    exit();
   }
 
-  printf(1, "Trying to read after detach (may crash if correctly unmapped)...\n");
+  if (shmdt(a) == -1) {
+		printf(1, "shmdt failed\n");
+	} else {
+		printf(1, "shmdt successful\n");
+  }
+
 	//fill until SHM_MAX
 	int ids[SHM_MAX+1];
 	for(int i=0;i<SHM_MAX+1;i++){

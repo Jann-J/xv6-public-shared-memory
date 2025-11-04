@@ -217,17 +217,32 @@ fork(void)
   safestrcpy(np->name, curproc->name, sizeof(curproc->name));
 
   // Copy shared memory info
+  // Copy shared memory info
   for(i = 0; i < PROC_SHM_MAX; i++){
-	np->shm_va[i] = curproc->shm_va[i];
-	np->shmid[i] = curproc->shmid[i];
+      np->shm_va[i] = curproc->shm_va[i];
+      np->shmid[i] = curproc->shmid[i];
 
-	// Increment shm segment's nattch counter
-	if(np->shmid[i] != -1){
-		acquire(&shmtable.lock);
-		shmtable.shm[np->shmid[i]].shm_nattch++;
-		release(&shmtable.lock);
-	}
+      if(np->shmid[i] != -1){
+          struct shmid_ds *s = &shmtable.shm[np->shmid[i]];
+          int npages = PGROUNDUP(s->shm_segsz) / PGSIZE;
+
+          acquire(&shmtable.lock);
+          s->shm_nattch++;
+          release(&shmtable.lock);
+
+          // map each page of shared memory into the child process
+          for(int j = 0; j < npages; j++){
+              mappages(
+                  np->pgdir, 
+                  (char*)np->shm_va[i] + j*PGSIZE, 
+                  PGSIZE,
+                  V2P(s->pa[j]), 
+                  PTE_W | PTE_U
+              );
+          }
+      }
   }
+
   pid = np->pid;
 
   acquire(&ptable.lock);

@@ -256,7 +256,10 @@ shmdt(void *addr)
  			s->shm_nattch--;
 
  			if(s->shm_nattch == 0){
- 				//delete the segment and kfree pages
+ 				int npages = PGROUNDUP(s->shm_segsz) / PGSIZE;
+                if(deallocshmuvm(p->pgdir, addr, npages, 0) == 0){
+					cprintf("pages unmapped.\n");
+				}
  				s->used = 0; // used = 0 = free
  				s->shm_perm.key = 0;
  				s->shm_perm.mode = 0;
