@@ -216,16 +216,30 @@ fork(void)
 
   safestrcpy(np->name, curproc->name, sizeof(curproc->name));
 
-  // Copy shared memory info
+  // copy shared memory mapping
   for(i = 0; i < PROC_SHM_MAX; i++){
 	np->shm_va[i] = curproc->shm_va[i];
 	np->shmid[i] = curproc->shmid[i];
 
-	// Increment shm segment's nattch counter
+	// if shm, then map it to new process
 	if(np->shmid[i] != -1){
+		int shmid = np->shmid[i];
+		struct shmid_ds *s = &shmtable.shm[shmid];
+		int npages = PGROUNDUP(s->shm_segsz) / PGSIZE;
+
 		acquire(&shmtable.lock);
-		shmtable.shm[np->shmid[i]].shm_nattch++;
+		shmtable.shm[shmid].shm_nattch++;
 		release(&shmtable.lock);
+		if (allocshmuvm(np->pgdir, np->shm_va[i], s->pa, npages, PTE_W | PTE_U | PTE_P) < 0) {
+			cprintf("fork: shared memory mapping failed for shmid %d\n", shmid);
+			// deallocate any partial mappings for safety
+			deallocshmuvm(np->pgdir, np->shm_va[i], npages, 0);
+			np->shm_va[i] = 0;
+			np->shmid[i] = -1;
+			acquire(&shmtable.lock);
+			shmtable.shm[shmid].shm_nattch--;
+			release(&shmtable.lock);
+		}
 	}
   }
   pid = np->pid;
@@ -259,7 +273,25 @@ exit(void)
       curproc->ofile[fd] = 0;
     }
   }
+  // detach all shared memory attachments for curproc
+  for (int i = 0; i < PROC_SHM_MAX; i++) {
+	  if (curproc->shmid[i] != -1 && curproc->shm_va[i]) {
+		  int shmid = curproc->shmid[i];
+		  struct shmid_ds *s = &shmtable.shm[shmid];
+		  int npages = PGROUNDUP(s->shm_segsz) / PGSIZE;
+		  // unmap virtual mapping
+		  deallocshmuvm(curproc->pgdir, curproc->shm_va[i], npages, 0);
 
+		  acquire(&shmtable.lock);
+		  if (s->shm_nattch > 0)
+			  s->shm_nattch--;
+		  release(&shmtable.lock);
+
+		curproc->shmid[i] = -1;
+		curproc->shm_va[i] = 0;
+		freeshm(shmid);
+	  }
+  }
   begin_op();
   iput(curproc->cwd);
   end_op();

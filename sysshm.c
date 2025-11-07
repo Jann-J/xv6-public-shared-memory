@@ -39,10 +39,10 @@ void
 
 int
 sys_shmdt(void) {
-        char *addr;
-        if(argptr(0, &addr, sizeof(addr)) < 0)
-           return -1;
-	return shmdt(addr);
+        int addr;  // use int because user space passes an address
+        if (argint(0, &addr) < 0)
+                return -1;
+        return shmdt((char*)addr);
 }
 
 int
