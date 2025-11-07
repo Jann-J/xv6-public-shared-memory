@@ -21,10 +21,9 @@ shminit(void) {
 		s->used = 0;
 		s->shm_perm.key = 0;
 		s->shm_perm.mode = 0;
-		s->shm_perm.seq = 0;
 		s->shm_segsz = 0;
-		s->shm_cpid = -1;
-		s->shm_lpid = -1;
+		//s->shm_cpid = -1;
+		//s->shm_lpid = -1;
 		s->shm_nattch = 0;
 		for (int j = 0; j < SHM_PAGES_MAX; j++)
 			s->pa[j] = 0;
@@ -103,11 +102,9 @@ shmget(uint key, uint size, int shmflg) {
 	//initialise the shm data
 	s->used = 1;
 	s->shm_perm.key = key;
-	s->shm_perm.mode = shmflg;
-	s->shm_perm.seq++;
 	s->shm_segsz = size;
-	s->shm_cpid = myproc()->pid;
-	s->shm_lpid = -1;
+	//s->shm_cpid = myproc()->pid;
+	//s->shm_lpid = -1;
 	s->shm_nattch = 0;
 	release(&shmtable.lock);
 	return shmi;
@@ -208,16 +205,14 @@ void
 
 	// change struct shmid_ds[shmid] as well
 	if(pi == SHM_MAX) {
-		// shift this to vm.c some how
-		for (int j = 0; j < pi; j++)
-			//uvmunmap
+		deallocshmuvm(p->pgdir, va, npages, 0);
 		release(&shmtable.lock);
 		return (void *)-1;
 	}
 
 	s->shm_nattch++;
-	s->shm_lpid = p->pid;
-	
+	//s->shm_lpid = p->pid;
+
 	release(&shmtable.lock);
 	return shmaddr;
 }
@@ -229,123 +224,82 @@ shmdt(void *addr)
 {
 	struct proc *p = myproc();
 	struct shmid_ds *s;
-	
- 	if(addr == 0){
- 		return -1;
- 	}
-
-	acquire(&shmtable.lock);
+	int shmid = -1;
+	int npages = 0;
+	if(addr == 0){
+		return -1;
+	}
 
 	for(int i = 0; i < SHM_MAX; i++){
 		if(p->shm_va[i] == addr && p->shmid[i] != -1){
 			// detach this shared memory
-			int shmid = p->shmid[i];
+			shmid = p->shmid[i];
 			if(shmid < 0 || shmid >= SHM_MAX){
 				release(&shmtable.lock);
 				return -1;
 			}
-		
- 			s = &shmtable.shm[shmid];
+			acquire(&shmtable.lock);
+			s = &shmtable.shm[shmid];
 
- 			if(s->used != 1){
- 				release(&shmtable.lock);
- 				return -1;
- 			}
-
- 			s->shm_lpid = p->pid;
- 			s->shm_nattch--;
-
- 			if(s->shm_nattch == 0 && s->to_be_destroyed = 1){
- 				int npages = PGROUNDUP(s->shm_segsz) / PGSIZE;
-                if(deallocshmuvm(p->pgdir, addr, npages, 0) == 0){
-					cprintf("pages unmapped.\n");
-				}
- 				s->used = 0; // used = 0 = free
- 				s->shm_perm.key = 0;
- 				s->shm_perm.mode = 0;
- 				s->shm_perm.seq++;
- 				s->shm_segsz = 0;
- 				s->shm_cpid = -1;
- 				s->shm_lpid = -1;
- 			}
-			else{
-				s->to_be_destroyed = 1;
+			if(s->used != 1){
+				release(&shmtable.lock);
+				return -1;
 			}
-			
-			//acquire(&p->lock);            
-    		//rmv page table mappings from process pgdir
-			p->shm_va[i] = 0;
-			p->shmid[i] = -1;
-		    //release(&p->lock);
+
+			//s->shm_lpid = p->pid;
+			s->shm_nattch--;
 			release(&shmtable.lock);
- 			return 0;
- 		}
- 	}
-    release(&shmtable.lock);
- 	return -1;
+			deallocshmuvm(p->pgdir, addr, npages, 0);
+
+			freeshm(shmid);
+			return 0;
+		}
+	}
+	return -1;
 }
 
 int
 shmctl(int shmid, int cmd, struct shmid_ds *buf)
 {
 	struct shmid_ds *s;
-	if(shmid >= SHM_MAX) return -1;
+	if(shmid >= SHM_MAX)
+		return -1;
 	acquire(&shmtable.lock);
 	s = &shmtable.shm[shmid];
-	
-	switch(cmd){ 
+
+	switch(cmd){
 		case IPC_RMID:
-			if(s->shm_nattch == 0){
-				//delete the segment and kfree pages
-				int npages = PGROUNDUP(s->shm_segsz) / PGSIZE;
-        
-				for (int i = 0; i < npages; i++) {
-					if (s->pa[i]) {
-						kfree(P2V(s->pa[i]));   
-						s->pa[i] = 0;
-					}
-				}
-				s->used = 0; // used = 0 = free
-				s->shm_perm.key = 0;
-				s->shm_perm.mode = 0;
-				s->shm_perm.seq++;
-				s->shm_segsz = 0;
-				s->shm_cpid = -1;
-				s->shm_lpid = -1;
-			}	
-			else{
-				s->to_be_destroyed = 1; // mark for deletion
-			}	
+			s->shm_perm.mode |= SHM_DEST;
 			break;
-		
+
 		case IPC_STAT:
 			// copy data to buf
 			if(copyout(myproc()->pgdir, (uint)buf, (char *)s, sizeof(struct shmid_ds)) < 0){
 				release(&shmtable.lock);
-				return -1;		
+				return -1;
 			}
 			break;
-		
+
 		case IPC_SET:
-			//struct shmid_ds tmp; 
-			// copy user data into temp kernel struct cpoyin /
-			// update only allowed fields 
-			//s->shm_perm.mode = tmp.shm_perm.mode; 
-			break; 
+			//struct shmid_ds tmp;
+			// copy user data into temp kernel struct cpoyin/
+			// update only allowed fields
+			//s->shm_perm.mode = tmp.shm_perm.mode;
+			break;
 
 		case IPC_INFO:
 			// struct shminfo info;
 			break;
-		
+
 		case SHM_INFO:
 			// struct shm_info sinfo;
-			break; 
+			break;
 
-		default: 
+		default:
 			release(&shmtable.lock);
 			return -1;
 	}
-	
+
 	release(&shmtable.lock);
-    return 0; 
+    return 0;
 }

@@ -60,7 +60,7 @@ walkpgdir(pde_t *pgdir, const void *va, int alloc)
 // Create PTEs for virtual addresses starting at va that refer to
 // physical addresses starting at pa. va and size might not
 // be page-aligned.
-int
+static int
 mappages(pde_t *pgdir, void *va, uint size, uint pa, int perm)
 {
   char *a, *last;
@@ -320,11 +320,29 @@ deallocshmuvm(pde_t *pgdir, void *va, int npages, int unmap)
 		pa = PTE_ADDR(*pte);
 		if(pa == 0)
 			panic("kfree");
-		kfree(P2V(pa));
 		*pte = 0;
 	}
-
 	return 0;
+}
+
+// check for shared memory marked for deletion
+// if yes, then free it
+void
+freeshm(int shmid) {
+	struct shmid_ds *s = &shmtable.shm[shmid];
+
+	acquire(&shmtable.lock);
+	if (s->used && s->shm_perm.mode == SHM_DEST && s->shm_nattch == 0) {
+		for (int i = 0; i < SHM_PAGES_MAX; i++) {
+			if (s->pa[i]) {
+				kfree(s->pa[i]);
+				s->pa[i] = 0;
+			}
+		}
+		s->used = 0;
+		s->shm_perm.mode = 0;
+	}
+	release(&shmtable.lock);
 }
 
 // Free a page table and all the physical memory pages
@@ -344,6 +362,15 @@ freevm(pde_t *pgdir)
     }
   }
   kfree((char*)pgdir);
+}
+
+int
+getperm(pde_t *pgdir, void *va)
+{
+	pte_t *pte = walkpgdir(pgdir, va, 0);
+	if (!pte || !(*pte & PTE_P))
+		return -1;
+	return PTE_FLAGS(*pte) & (PTE_W | PTE_U | PTE_P);
 }
 
 // Clear PTE_U on a page. Used to create an inaccessible
@@ -390,6 +417,7 @@ copyuvm(pde_t *pgdir, uint sz)
 
 bad:
   freevm(d);
+  // free shm
   return 0;
 }
 

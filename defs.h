@@ -188,13 +188,13 @@ void            switchuvm(struct proc*);
 void            switchkvm(void);
 int             copyout(pde_t*, uint, void*, uint);
 void            clearpteu(pde_t *pgdir, char *uva);
-int             mappages(pde_t*, void*, uint, uint, int);
-
+int		getperm(pde_t*, void*);
+void		freeshm(int);
 //shm.c
 void		shminit(void);
 int		shmget(uint, uint, int);
 void*		shmat(int, void*, int);
-int         shmdt(void*);
-int         shmctl(int, int, struct shmid_ds*);
+int		shmdt(void*);
+int		shmctl(int, int, struct shmid_ds*);
 // number of elements in fixed-size array
 #define NELEM(x) (sizeof(x)/sizeof((x)[0]))

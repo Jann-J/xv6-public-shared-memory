@@ -4,6 +4,8 @@
 #include "mmu.h"
 #include "proc.h"
 #include "defs.h"
+#include "spinlock.h"
+#include "shm.h"
 #include "x86.h"
 #include "elf.h"
 
@@ -100,6 +102,25 @@ exec(char *path, char **argv)
   curproc->tf->eip = elf.entry;  // main
   curproc->tf->esp = sp;
   switchuvm(curproc);
+  // detach all shared memory attachments for curproc
+  for (int i = 0; i < PROC_SHM_MAX; i++) {
+          if (curproc->shmid[i] != -1 && curproc->shm_va[i]) {
+                  int shmid = curproc->shmid[i];
+                  struct shmid_ds *s = &shmtable.shm[shmid];
+                  int npages = PGROUNDUP(s->shm_segsz) / PGSIZE;
+                  // unmap virtual mapping
+                  deallocshmuvm(curproc->pgdir, curproc->shm_va[i], npages, 0);
+
+                  acquire(&shmtable.lock);
+                  if (s->shm_nattch > 0)
+                          s->shm_nattch--;
+                  release(&shmtable.lock);
+
+                curproc->shmid[i] = -1;
+                curproc->shm_va[i] = 0;
+                freeshm(shmid);
+          }
+  }
   freevm(oldpgdir);
   return 0;
 
