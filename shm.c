@@ -255,7 +255,7 @@ shmdt(void *addr)
  			s->shm_lpid = p->pid;
  			s->shm_nattch--;
 
- 			if(s->shm_nattch == 0){
+ 			if(s->shm_nattch == 0 && s->to_be_destroyed = 1){
  				int npages = PGROUNDUP(s->shm_segsz) / PGSIZE;
                 if(deallocshmuvm(p->pgdir, addr, npages, 0) == 0){
 					cprintf("pages unmapped.\n");
@@ -268,7 +268,9 @@ shmdt(void *addr)
  				s->shm_cpid = -1;
  				s->shm_lpid = -1;
  			}
-			
+			else{
+				s->to_be_destroyed = 1;
+			}
 			
 			//acquire(&p->lock);            
     		//rmv page table mappings from process pgdir
@@ -295,7 +297,14 @@ shmctl(int shmid, int cmd, struct shmid_ds *buf)
 		case IPC_RMID:
 			if(s->shm_nattch == 0){
 				//delete the segment and kfree pages
-
+				int npages = PGROUNDUP(s->shm_segsz) / PGSIZE;
+        
+				for (int i = 0; i < npages; i++) {
+					if (s->pa[i]) {
+						kfree(P2V(s->pa[i]));   
+						s->pa[i] = 0;
+					}
+				}
 				s->used = 0; // used = 0 = free
 				s->shm_perm.key = 0;
 				s->shm_perm.mode = 0;
@@ -323,7 +332,15 @@ shmctl(int shmid, int cmd, struct shmid_ds *buf)
 			// update only allowed fields 
 			//s->shm_perm.mode = tmp.shm_perm.mode; 
 			break; 
+
+		case IPC_INFO:
+			// struct shminfo info;
+			break;
 		
+		case SHM_INFO:
+			// struct shm_info sinfo;
+			break; 
+
 		default: 
 			release(&shmtable.lock);
 			return -1;

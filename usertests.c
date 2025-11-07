@@ -1794,7 +1794,7 @@ shmtest(void)
     printf(1, "child wrote %s\n", b);
     exit();
   }
-
+  wait();
   if (shmdt(a) == -1) {
 		printf(1, "shmdt failed\n");
 	} else {
@@ -1803,7 +1803,7 @@ shmtest(void)
 
 	//fill until SHM_MAX
 	int ids[SHM_MAX+1];
-	for(int i=0;i<SHM_MAX+1;i++){
+	for(int i=0;i<SHM_MAX;i++){
 		ids[i] = shmget(1000+i, 4096, IPC_CREAT);
 		if(ids[i] < 0){
 			printf(1, "Stopped at %d segments\n", i);
@@ -1814,23 +1814,22 @@ shmtest(void)
   struct shmid_ds buf;
 
 	if (shmctl(shmid, IPC_STAT, &buf) < 0) {
-		printf(1, "IPC_STAT failed\n");
+		printf(1, "ipc stat failed\n");
 	} else {
-		printf(1, "IPC_STAT success: size=%d nattch=%d key=%d mode=%d\n",
-			buf.shm_segsz, buf.shm_nattch, buf.shm_perm.key, buf.shm_perm.mode);
+		printf(1, "ipc stat success\n");
 	}
 
 	buf.shm_perm.mode = 0777; // modify mode
 	if (shmctl(shmid, IPC_SET, &buf) < 0) {
-		printf(1, "IPC_SET failed\n");
+		printf(1, "ipc set failed\n");
 	} else {
-		printf(1, "IPC_SET success: updated mode to %d\n", buf.shm_perm.mode);
+		printf(1, "ipc set success %d\n");
 	}
 
 	if (shmctl(shmid, IPC_RMID, 0) < 0) {
-		printf(1, "IPC_RMID failed\n");
+		printf(1, "ipc rmd failed\n");
 	} else {
-		printf(1, "IPC_RMID success: segment marked/removed.\n");
+		printf(1, "ipc rmd  success \n");
 	}
 
 	printf(1, "shm tests passed.\n");

@@ -34,4 +34,20 @@ struct shm_table {
 	struct shmid_ds shm[SHM_MAX];
 };
 
+
+struct shminfo{
+	unit shmmax;		/* max shm segment size */
+	unit shmmin;		/* min shm segment size */				
+	unit shmmni;		/* max number of shm segments system wide */
+	unit shmseg;		/* max shm segments per process */
+	unit shmall;		/* max total shared memory system wide */
+}
+
+extern struct shminfo shminfo;
+
+//struct shm_info -> add later
+
 extern struct shm_table shmtable;
+
+//process loop - proc shm max
+///shm table - shm max
