@@ -228,16 +228,16 @@ fork(void)
 		int npages = PGROUNDUP(s->shm_segsz) / PGSIZE;
 
 		acquire(&shmtable.lock);
-		shmtable.shm[shmid].shm_nattch++;
+		shmtable.shm[index].shm_nattch++;
 		release(&shmtable.lock);
-		if (allocshmuvm(np->pgdir, np->shm_va[i], s->pa, npages, ) < 0) {
-			cprintf("fork: shared memory mapping failed for shmid %d\n", shmid);
+		if (allocshmuvm(np->pgdir, np->shm_va[i], s->pa, npages, permissions) < 0) {
+			cprintf("fork: shared memory mapping failed for shmid %d\n", index + 1);
 			// deallocate any partial mappings for safety
 			deallocshmuvm(np->pgdir, np->shm_va[i], npages, 0);
 			np->shm_va[i] = 0;
 			np->shmid[i] = -1;
 			acquire(&shmtable.lock);
-			shmtable.shm[shmid].shm_nattch--;
+			shmtable.shm[index].shm_nattch--;
 			release(&shmtable.lock);
 		}
 	}

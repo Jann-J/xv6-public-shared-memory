@@ -11,6 +11,7 @@
 #include "erno.h"
 
 struct shm_table shmtable;
+struct shminfo shminfo;
 
 /* Initialises lock and structs for shared memory table (shmtable) */
 void
@@ -28,6 +29,12 @@ shminit(void) {
 		for (int j = 0; j < SHM_PAGES_MAX; j++)
 			s->pa[j] = 0;
 	}
+
+		shminfo.shmmax = 0x100000;   // 1 MB
+    	shminfo.shmmin = 1;
+    	shminfo.shmmni = SHM_MAX;    // 16
+    	shminfo.shmseg = PROC_SHM_MAX;  // 8
+    	shminfo.shmall = SHM_MAX * SHM_PAGES_MAX;
 }
 
 int find_shm_by_key(int key)
@@ -53,14 +60,14 @@ shmget(uint key, uint size, int shmflg) {
 				break;
 		}
 		if(shmi == SHM_MAX) {
-			release(&shmtable.lock;
+			release(&shmtable.lock);
 			return -ENOSPC;
 		}
 
 		struct shmid_ds *s = &shmtable.shm[shmi];
 		memset(s, 0, sizeof(*s));
 
-		ss->shm_perm.key = IPC_PRIVATE;
+		s->shm_perm.key = IPC_PRIVATE;
 		s->shm_segsz = size;
 		s->shm_perm.mode = (shmflg & MODE_MASK);
 		s->shm_nattch = 0;
@@ -177,6 +184,7 @@ void
 	struct shmid_ds *s;
 	int perm = PTE_U | PTE_P;
 	int npages;
+	void *pa;
 
 	if(shmid <= 0 || shmid > SHM_MAX)
 		return (void *)-1;
@@ -212,7 +220,7 @@ void
 
 	// for first memory attach, allocate memory
 	if(s->shm_nattch == 0) {
-		for(int i = 0; i < num_pages; i++) {
+		for(int i = 0; i < npages; i++) {
 			pa = kalloc();
 			if(!pa) {
 				for(int j = 0; j < i; j++)
@@ -243,12 +251,12 @@ void
 	// nttach++ and release shmtable.lock
 	// if va isnt allocated for some reason,
 	// nattach-- while holding lock then exit
-	shm->shm_nattch++;
+	s->shm_nattch++;
 	release(&shmtable.lock);
 
 	if(allocshmuvm(p->pgdir, shmaddr, s->pa, npages, perm) < 0) {
 		acquire(&shmtable.lock);
-		shm->shm_nattch--;
+		s->shm_nattch--;
 		release(&shmtable.lock);
 		return (void*)-1;
 	}
@@ -264,9 +272,9 @@ void
 	}
 
 	if(pi == SHM_MAX) {
-		deallocshmuvm(p->pgdir, va, npages, 0);
+		deallocshmuvm(p->pgdir, shmaddr, npages, 0);
 		acquire(&shmtable.lock);
-                shm->shm_nattch--;
+                s->shm_nattch--;
 		release(&shmtable.lock);
 		return (void *)-1;
 	}
@@ -297,7 +305,7 @@ shmdt(void *addr)
 		if(index < 0 || index >= SHM_MAX){
 			return -1;
 		}
-		s = = &shmtable.shm[idx];
+		s = &shmtable.shm[index];
 		npages = PGROUNDUP(s->shm_segsz) / PGSIZE;
 		if(deallocshmuvm(p->pgdir, addr, npages, 0) < 0) {
 			return -EINVAL;
@@ -328,11 +336,15 @@ shmctl(int shmid, int cmd, struct shmid_ds *buf)
 {
 	struct shmid_ds *s;
 	if(shmid >= SHM_MAX)
-		return -1;
+		return -EINVAL;
 	acquire(&shmtable.lock);
 	s = &shmtable.shm[shmid];
-
-	switch(cmd){
+	if(s->used == 0){
+        release(&shmtable.lock);
+        return -EIDRM;
+    }
+	
+	switch(cmd){ 
 		case IPC_RMID:
 			s->shm_perm.mode |= SHM_DEST;
 			break;
@@ -341,19 +353,26 @@ shmctl(int shmid, int cmd, struct shmid_ds *buf)
 			// copy data to buf
 			if(copyout(myproc()->pgdir, (uint)buf, (char *)s, sizeof(struct shmid_ds)) < 0){
 				release(&shmtable.lock);
-				return -1;
+				return -EFAULT;		
 			}
 			break;
 
 		case IPC_SET:
-			//struct shmid_ds tmp;
-			// copy user data into temp kernel struct cpoyin/
-			// update only allowed fields
-			//s->shm_perm.mode = tmp.shm_perm.mode;
-			break;
+			int mode;
+
+			if (argptr(2, (void*)&mode, sizeof(int)) < 0){
+        		release(&shmtable.lock);
+        			return EFAULT;
+    		}
+
+    		s->shm_perm.mode = mode;
+			break; 
 
 		case IPC_INFO:
-			// struct shminfo info;
+			if(copyout(myproc()->pgdir, (uint)buf, (char*)&shminfo, sizeof(struct shminfo)) < 0) {
+    			release(&shmtable.lock);
+        		return EFAULT;
+			}
 			break;
 
 		case SHM_INFO:
