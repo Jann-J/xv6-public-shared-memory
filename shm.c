@@ -335,22 +335,40 @@ int
 shmctl(int shmid, int cmd, struct shmid_ds *buf)
 {
 	struct shmid_ds *s;
-	if(shmid >= SHM_MAX)
+	int index;
+	if(shmid <= 0 || shmid > SHM_MAX)
 		return -EINVAL;
-	acquire(&shmtable.lock);
-	s = &shmtable.shm[shmid];
-	if(s->used == 0){
-        release(&shmtable.lock);
-        return -EIDRM;
-    }
-	
-	switch(cmd){ 
+	index = shmid - 1;
+	aquire(&shmtable.lock);
+	s = &shmtable.shm[index];
+
+	if(!s->used) {
+		release(&shmtable.lock);
+		return -EINVAL;
+	}
+
+	switch(cmd){
 		case IPC_RMID:
 			s->shm_perm.mode |= SHM_DEST;
+			if(s->shm_nattch == 0) {
+				for(int i = 0; i < npages; i++) {
+					if(s->pa[i]) {
+						kfree(s->pa[i]);
+						s->pa[i] = 0;
+					}
+				}
+				memset(s, 0, sizeof(*s));
+				s->used = 0;
+			}
 			break;
 
 		case IPC_STAT:
 			// copy data to buf
+			if(!(s->shm_perm.mode & SHM_R)) {
+				release(&shmtable.lock);
+				return -EACCES;
+			}
+
 			if(copyout(myproc()->pgdir, (uint)buf, (char *)s, sizeof(struct shmid_ds)) < 0){
 				release(&shmtable.lock);
 				return -EFAULT;		
@@ -360,30 +378,71 @@ shmctl(int shmid, int cmd, struct shmid_ds *buf)
 		case IPC_SET:
 			int mode;
 
-			if (argptr(2, (void*)&mode, sizeof(int)) < 0){
-        		release(&shmtable.lock);
-        			return EFAULT;
-    		}
+			struct shmid_ds temp;
+			if(copyin(p->pgdir, (char*)&temp, (uint)buf, sizeof(temp)) < 0) {
+				release(&shmtable.lock);
+				return -EFAULT;
+			}
 
-    		s->shm_perm.mode = mode;
+			s->shm_perm.mode = (s->shm_perm.mode & ~MODE_MASK) |
+				(temp.shm_perm.mode & MODE_MASK);
 			break; 
 
 		case IPC_INFO:
-			if(copyout(myproc()->pgdir, (uint)buf, (char*)&shminfo, sizeof(struct shminfo)) < 0) {
-    			release(&shmtable.lock);
-        		return EFAULT;
-			}
+			
 			break;
+
+		case IPC_INFO:
+			// struct shminfo info;
+			struct shminfo info;
+			info.shmmax = SHM_SEG_MAX;
+			info.shmmin = 1;
+			info.shmmni = SHM_MAX;
+			info.shmseg = PROC_SHM_MAX;
+			info.shmall = SHM_MAX * SHM_PAGES_MAX;
+
+			if(copyout(p->pgdir, (uint)buf, (char*)&info, sizeof(info)) < 0){
+				release(&shmtable.lock);
+				return -EFAULT;
+			}
+			release(&shmtable.lock);
+            		return SHM_MAX - 1;
 
 		case SHM_INFO:
 			// struct shm_info sinfo;
 			break;
 
+		case SHM_STAT:
+			if(!(s->shm_perm.mode & SHM_R)) {
+				release(&shmtable.lock);
+                		return -EACCES;
+            		}
+
+            		if(copyout(p->pgdir, (uint)buf, (char*)s, sizeof(*s)) < 0){
+                		release(&shmtable.lock);
+                		return -EFAULT;
+            		}
+            		release(&shmtable.lock);
+            		return shmid;
+
+		case SHM_STAT_ANY:
+            		if(!s->used){
+                		release(&shmtable.lock);
+                		return -EINVAL;
+            		}
+
+            		if(copyout(p->pgdir, (uint)buf, (char*)s, sizeof(*s)) < 0){
+                		release(&shmtable.lock);
+                		return -EFAULT;
+            		}
+            		release(&shmtable.lock);
+            		return shmid;
+
 		default:
 			release(&shmtable.lock);
-			return -1;
+			return -EINVAL;
 	}
 
 	release(&shmtable.lock);
-    return 0;
+	return 0;
 }

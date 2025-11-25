@@ -274,18 +274,21 @@ exit(void)
     }
   }
   // detach all shared memory attachments for curproc
-  for (int i = 0; i < PROC_SHM_MAX; i++) {
-	  if (curproc->shmid[i] != -1 && curproc->shm_va[i]) {
-		  int index = curproc->shmid[i] - 1;
+  for (int pi = 0; pi < PROC_SHM_MAX; pi++) {
+	  if (curproc->shmid[pi] != -1 && curproc->shm_va[pi]) {
+		  int index = curproc->shmid[pi] - 1;
 		  struct shmid_ds *s = &shmtable.shm[index];
 		  int npages = PGROUNDUP(s->shm_segsz) / PGSIZE;
-		  // unmap virtual mapping
-		  if(deallocshmuvm(curproc->pgdir, curproc->shm_va[i], npages, 0) < 0) {
-			panic("");
-		  }
-
 		  acquire(&shmtable.lock);
 		  s->shm_nattch--;
+		  release(&shmtable.lock);
+		  // unmap pages from process page table
+		  if(deallocshmuvm(curproc->pgdir, curproc->shm_va[pi], npages, 0) < 0) {
+			acquire(&shmtable.lock);
+                  	s->shm_nattch--;
+                  	release(&shmtable.lock);
+			panic("exit: shared memory unmap failed");
+		  }
 		  if(s->shm_nattch == 0 && (s->shm_perm.mode & SHM_DEST)) {
                         for(int i = 0; i < npages; i++) {
                                 if(s->pa[i]) {
@@ -298,8 +301,8 @@ exit(void)
                 }
 		release(&shmtable.lock);
 
-		curproc->shmid[i] = -1;
-		curproc->shm_va[i] = 0;
+		curproc->shmid[pi] = -1;
+		curproc->shm_va[pi] = 0;
 	  }
   }
   begin_op();
