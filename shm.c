@@ -11,6 +11,7 @@
 #include "erno.h"
 
 struct shm_table shmtable;
+struct shminfo shminfo;
 
 /* Initialises lock and structs for shared memory table (shmtable) */
 void
@@ -29,6 +30,12 @@ shminit(void) {
 		for (int j = 0; j < SHM_PAGES_MAX; j++)
 			s->pa[j] = 0;
 	}
+
+		shminfo.shmmax = 0x100000;   // 1 MB
+    	shminfo.shmmin = 1;
+    	shminfo.shmmni = SHM_MAX;    // 16
+    	shminfo.shmseg = PROC_SHM_MAX;  // 8
+    	shminfo.shmall = SHM_MAX * SHM_PAGES_MAX;
 }
 
 int find_shm_by_key(int key)
@@ -230,36 +237,47 @@ shmdt(void *addr)
 	struct proc *p = myproc();
 	struct shmid_ds *s;
 	
- 	if(addr == 0){
- 		return -1;
- 	}
+ 	if (addr == 0) return EINVAL;
 
 	acquire(&shmtable.lock);
 
-	for(int i = 0; i < SHM_MAX; i++){
+	for(int i = 0; i < PROC_SHM_MAX; i++){
 		if(p->shm_va[i] == addr && p->shmid[i] != -1){
 			// detach this shared memory
 			int shmid = p->shmid[i];
 			if(shmid < 0 || shmid >= SHM_MAX){
 				release(&shmtable.lock);
-				return -1;
+				return EINVAL;
 			}
 		
  			s = &shmtable.shm[shmid];
 
  			if(s->used != 1){
  				release(&shmtable.lock);
- 				return -1;
+ 				return EIDRM;
  			}
 
  			s->shm_lpid = p->pid;
- 			s->shm_nattch--;
+			if(s->shm_nattch > 0) s->shm_nattch--;
 
- 			if(s->shm_nattch == 0 && s->to_be_destroyed = 1){
- 				int npages = PGROUNDUP(s->shm_segsz) / PGSIZE;
-                if(deallocshmuvm(p->pgdir, addr, npages, 0) == 0){
+			int npages = PGROUNDUP(s->shm_segsz) / PGSIZE;
+            if(deallocshmuvm(p->pgdir, addr, npages, 0) == 0){
 					cprintf("pages unmapped.\n");
-				}
+			}
+			else{
+					release(&shmtable.lock);
+					return EFAULT;
+			}    
+
+ 			if(s->shm_nattch == 0 && s->to_be_destroyed == 1){
+				for(int j = 0; j < npages; j++){
+                    if(s->pa[j]){
+                        kfree(s->pa[j]);  // pa[j] = kernel VA
+                        s->pa[j] = 0;
+                    }
+                }
+                memset(s, 0, sizeof(*s));
+ 				
  				s->used = 0; // used = 0 = free
  				s->shm_perm.key = 0;
  				s->shm_perm.mode = 0;
@@ -267,16 +285,11 @@ shmdt(void *addr)
  				s->shm_segsz = 0;
  				s->shm_cpid = -1;
  				s->shm_lpid = -1;
- 			}
-			else{
-				s->to_be_destroyed = 1;
-			}
+ 			}			
 			
-			//acquire(&p->lock);            
-    		//rmv page table mappings from process pgdir
 			p->shm_va[i] = 0;
 			p->shmid[i] = -1;
-		    //release(&p->lock);
+
 			release(&shmtable.lock);
  			return 0;
  		}
@@ -289,9 +302,13 @@ int
 shmctl(int shmid, int cmd, struct shmid_ds *buf)
 {
 	struct shmid_ds *s;
-	if(shmid >= SHM_MAX) return -1;
+	if(shmid >= SHM_MAX) return EINVAL;
 	acquire(&shmtable.lock);
 	s = &shmtable.shm[shmid];
+	if(s->used == 0){
+        release(&shmtable.lock);
+        return -EIDRM;
+    }
 	
 	switch(cmd){ 
 		case IPC_RMID:
@@ -322,24 +339,27 @@ shmctl(int shmid, int cmd, struct shmid_ds *buf)
 			// copy data to buf
 			if(copyout(myproc()->pgdir, (uint)buf, (char *)s, sizeof(struct shmid_ds)) < 0){
 				release(&shmtable.lock);
-				return -1;		
+				return EFAULT;		
 			}
 			break;
 		
 		case IPC_SET:
-			//struct shmid_ds tmp; 
-			// copy user data into temp kernel struct cpoyin /
-			// update only allowed fields 
-			//s->shm_perm.mode = tmp.shm_perm.mode; 
+			int mode;
+
+			if (argptr(2, (void*)&mode, sizeof(int)) < 0){
+        		release(&shmtable.lock);
+        			return EFAULT;
+    		}
+
+    		s->shm_perm.mode = mode;
 			break; 
 
 		case IPC_INFO:
-			// struct shminfo info;
+			if(copyout(myproc()->pgdir, (uint)buf, (char*)&shminfo, sizeof(struct shminfo)) < 0) {
+    			release(&shmtable.lock);
+        		return EFAULT;
+			}
 			break;
-		
-		case SHM_INFO:
-			// struct shm_info sinfo;
-			break; 
 
 		default: 
 			release(&shmtable.lock);

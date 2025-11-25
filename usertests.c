@@ -1819,8 +1819,8 @@ shmtest(void)
 		printf(1, "ipc stat success\n");
 	}
 
-	buf.shm_perm.mode = 0777; // modify mode
-	if (shmctl(shmid, IPC_SET, &buf) < 0) {
+	int new_mode = 0777; // modify mode
+	if (shmctl(shmid, IPC_SET, (struct shmid_ds*)new_mode) < 0) {
 		printf(1, "ipc set failed\n");
 	} else {
 		printf(1, "ipc set success %d\n");
@@ -1831,6 +1831,13 @@ shmtest(void)
 	} else {
 		printf(1, "ipc rmd  success \n");
 	}
+
+  struct shminfo info;
+  if(shmctl(0, IPC_INFO, (void*)&info) < 0){
+      printf(1, "ipc info failed\n");
+  } else {
+      printf(1, "ipc info sucess");
+  }
 
 	printf(1, "shm tests passed.\n");
 	return;

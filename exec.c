@@ -34,7 +34,13 @@ exec(char *path, char **argv)
     goto bad;
   if(elf.magic != ELF_MAGIC)
     goto bad;
-
+/*
+  for(int i = 0; i < PROC_SHM_MAX; i++){
+    if(curproc->shmid[i] != -1 && curproc->shm_va[i] != 0){
+      shmdt(curproc->shm_va[i]);
+    }
+  }
+*/
   if((pgdir = setupkvm()) == 0)
     goto bad;
 

@@ -261,12 +261,12 @@ exit(void)
   }
 
   //shmem detach
-  /*for(int i = 0; i < PROC_SHM_MAX; i++){ 
+/*  for(int i = 0; i < PROC_SHM_MAX; i++){ 
     if(curproc->shmid[i] != -1 && curproc->shm_va[i] != 0){
       shmdt(curproc->shm_va[i]);
     }
   }
-    */
+*/
 
   begin_op();
   iput(curproc->cwd);

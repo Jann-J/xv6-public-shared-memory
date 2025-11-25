@@ -6,6 +6,7 @@
 #define IPC_STAT 0
 #define IPC_SET  1
 #define IPC_RMID 2
+#define IPC_INFO 3
 
 //permission flags
 #define SHM_RDONLY	010000
@@ -36,12 +37,12 @@ struct shm_table {
 
 
 struct shminfo{
-	unit shmmax;		/* max shm segment size */
-	unit shmmin;		/* min shm segment size */				
-	unit shmmni;		/* max number of shm segments system wide */
-	unit shmseg;		/* max shm segments per process */
-	unit shmall;		/* max total shared memory system wide */
-}
+	uint shmmax;		/* max shm segment size = 1MB*/
+	uint shmmin;		/* min shm segment size */				
+	uint shmmni;		/* max number of shm segments system wide */
+	uint shmseg;		/* max shm segments per process */
+	uint shmall;		/* max total shared memory system wide */
+};
 
 extern struct shminfo shminfo;
 
