@@ -42,6 +42,9 @@ sys_shmdt(void) {
         int addr;  // use int because user space passes an address
         if (argint(0, &addr) < 0)
                 return -1;
+
+	if(addr == 0 || ((uint)addr % PGSIZE) != 0)
+		return -EINVAL;
         return shmdt((char*)addr);
 }
 

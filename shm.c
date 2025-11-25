@@ -47,24 +47,47 @@ shmget(uint key, uint size, int shmflg) {
 	char *pa;
 	acquire(&shmtable.lock);
 
+	if(key == IPC_PRIVATE) {
+		for(shmi = 0; shmi < SHM_MAX; shmi++) {
+			if(shmtable.shm[shmi].used == 0)
+				break;
+		}
+		if(shmi == SHM_MAX) {
+			release(&shmtable.lock;
+			return -ENOSPC;
+		}
+
+		struct shmid_ds *s = &shmtable.shm[shmi];
+		memset(s, 0, sizeof(*s));
+
+		ss->shm_perm.key = IPC_PRIVATE;
+		s->shm_segsz = size;
+		s->shm_perm.mode = (shmflg & MODE_MASK);
+		s->shm_nattch = 0;
+
+		release(&shmtable.lock);
+		return shmi;
+	}
+
 	found = find_shm_by_key(key);
 
 	if(found != -1) {
 		if ((shmflg & IPC_CREAT) && (shmflg & IPC_EXCL)) {
 			release(&shmtable.lock);
-			return EEXIST;
+			return -EEXIST;
 		}
 		if(size > shmtable.shm[found].shm_segsz) {
 			release(&shmtable.lock);
-			return EINVAL;
+			return -EINVAL;
 		}
 		release(&shmtable.lock);
 		return found;
 	}
 
+	// no segment, no creation requested
 	if (!(shmflg & IPC_CREAT)) {
 		release(&shmtable.lock);
-		return ENOENT;
+		return -ENOENT;
 	}
 
 	//can create a shm segment
@@ -76,41 +99,42 @@ shmget(uint key, uint size, int shmflg) {
 	}
 	if(shmi == SHM_MAX) {
 		release(&shmtable.lock);
-		return ENOSPC;
+		return -ENOSPC;
 	}
 
-	num_pages = PGROUNDUP(size) / PGSIZE;
-	if(num_pages > SHM_PAGES_MAX) {
-		release(&shmtable.lock);
-		return ENOSPC;
-	}
+	// maybe use for storing npages, as we calculate it a lot going futher
+	//num_pages = PGROUNDUP(size) / PGSIZE;
+	//if(num_pages > SHM_PAGES_MAX) {
+	//	release(&shmtable.lock);
+	//	return -ENOSPC;
+	//}
 
 	struct shmid_ds *s = &shmtable.shm[shmi];
+	memset(s, 0, sizeof(*s));
 
-	for(int i = 0; i < num_pages; i++) {
-		pa = kalloc();
-		if(!pa) {
-			for(int j = 0; j < i; j++)
-				kfree(s->pa[j]);
-			release(&shmtable.lock);
-			return ENOMEM;
-		}
-		memset(pa, 0, PGSIZE);
-		s->pa[i] = pa;
-	}
+	//for(int i = 0; i < num_pages; i++) {
+	//	pa = kalloc();
+	//	if(!pa) {
+	//		for(int j = 0; j < i; j++)
+	//			kfree(s->pa[j]);
+	//		release(&shmtable.lock);
+	//		return -ENOMEM;
+	//	}
+	//	memset(pa, 0, PGSIZE);
+	//	s->pa[i] = pa;
+	//}
 
 	//initialise the shm data
 	s->used = 1;
 	s->shm_perm.key = key;
 	s->shm_segsz = size;
-	//s->shm_cpid = myproc()->pid;
-	//s->shm_lpid = -1;
+	s->shm_perm.mode = (shmflg & MODE_MASK);
 	s->shm_nattch = 0;
 	release(&shmtable.lock);
 	return shmi;
 }
 
-/* finds contigous virtual memory space (page aligned) for n-pages bytes*/
+/* finds contigous virtual memory space (page aligned) for n-pages*/
 void
 *findaddr(struct proc *p, int npages) {
 	uint start, end;
@@ -154,15 +178,30 @@ void
 	int perm = PTE_U | PTE_P;
 	int npages;
 
-	if(shmid < 0 || shmid >= SHM_MAX)
+	if(shmid <= 0 || shmid > SHM_MAX)
 		return (void *)-1;
 
+	int idx = shmid - 1;
 	acquire(&shmtable.lock);
-	s = &shmtable.shm[shmid];
+	s = &shmtable.shm[idx];
+
 	//condition checks for shmid
 	if(s->used != 1) {
 		release (&shmtable.lock);
 		return (void *)-1;
+	}
+
+	if(flag & SHM_RDONLY) {
+		if(!(s->shm_perm.mode & SHM_R)) {
+			release(&shmtable.lock);
+			return (void *)-1;	// -EACCESS
+		}
+	} else {
+		if(!(s->shm_perm.mode & SHM_W)) {
+		release(&shmtable.lock);
+		return (void *)-1;	// -EACCES
+		}
+		perm |= PTE_W;
 	}
 
 	npages = PGROUNDUP(s->shm_segsz) / PGSIZE;
@@ -171,8 +210,23 @@ void
 		return (void *)-1;
 	}
 
+	// for first memory attach, allocate memory
+	if(s->shm_nattch == 0) {
+		for(int i = 0; i < num_pages; i++) {
+			pa = kalloc();
+			if(!pa) {
+				for(int j = 0; j < i; j++)
+				kfree(s->pa[j]);
+				release(&shmtable.lock);
+				return -ENOMEM;
+			}
+			memset(pa, 0, PGSIZE);
+			s->pa[i] = pa;
+		}
+	}
+
 	// finding virtual address region
-	if(shmaddr != 0) {
+	if(shmaddr) {
 		release(&shmtable.lock);
 		cprintf("haven't handled this yet.\n");
 		return (void *)-1;
@@ -180,15 +234,21 @@ void
 		shmaddr = findaddr(p, npages);
 		if(shmaddr == (void*)-1) {
 			release(&shmtable.lock);
-			return (void*)-1;// ENOMEM
+			return (void*)-1;	// ENOMEM
 		}
 	}
 
-	// writable only if no readonly flag
-	if(!(flag & SHM_RDONLY))
-		perm |= PTE_W;
+	// after getting continous memory,
+	// mostly the pages will be mapped
+	// nttach++ and release shmtable.lock
+	// if va isnt allocated for some reason,
+	// nattach-- while holding lock then exit
+	shm->shm_nattch++;
+	release(&shmtable.lock);
 
 	if(allocshmuvm(p->pgdir, shmaddr, s->pa, npages, perm) < 0) {
+		acquire(&shmtable.lock);
+		shm->shm_nattch--;
 		release(&shmtable.lock);
 		return (void*)-1;
 	}
@@ -203,17 +263,13 @@ void
 		}
 	}
 
-	// change struct shmid_ds[shmid] as well
 	if(pi == SHM_MAX) {
 		deallocshmuvm(p->pgdir, va, npages, 0);
+		acquire(&shmtable.lock);
+                shm->shm_nattch--;
 		release(&shmtable.lock);
 		return (void *)-1;
 	}
-
-	s->shm_nattch++;
-	//s->shm_lpid = p->pid;
-
-	release(&shmtable.lock);
 	return shmaddr;
 }
 
@@ -224,36 +280,45 @@ shmdt(void *addr)
 {
 	struct proc *p = myproc();
 	struct shmid_ds *s;
-	int shmid = -1;
-	int npages = 0;
+	int index, npages;
 	if(addr == 0){
 		return -1;
 	}
 
-	for(int i = 0; i < SHM_MAX; i++){
+	for(int i = 0; i < PROC_SHM_MAX; i++){
 		if(p->shm_va[i] == addr && p->shmid[i] != -1){
 			// detach this shared memory
-			shmid = p->shmid[i];
-			if(shmid < 0 || shmid >= SHM_MAX){
-				release(&shmtable.lock);
-				return -1;
-			}
-			acquire(&shmtable.lock);
-			s = &shmtable.shm[shmid];
-
-			if(s->used != 1){
-				release(&shmtable.lock);
-				return -1;
-			}
-
-			//s->shm_lpid = p->pid;
-			s->shm_nattch--;
-			release(&shmtable.lock);
-			deallocshmuvm(p->pgdir, addr, npages, 0);
-
-			freeshm(shmid);
-			return 0;
+			index = p->shmid[i] - 1;
+			break;
 		}
+		if (i == PROC_SHM_MAX)
+			return -EINVAL;
+
+		if(index < 0 || index >= SHM_MAX){
+			return -1;
+		}
+		s = = &shmtable.shm[idx];
+		npages = PGROUNDUP(s->shm_segsz) / PGSIZE;
+		if(deallocshmuvm(p->pgdir, addr, npages, 0) < 0) {
+			return -EINVAL;
+		}
+		p->shmid[i] = -1;
+		p->shm_va[i] = 0;
+
+		acquire(&shmtable.lock);
+		s->shm_nattch--;
+		if(s->shm_nattch == 0 && (s->shm_perm.mode & SHM_DEST)) {
+			for(int i = 0; i < npages; i++) {
+				if(s->pa[i]) {
+					kfree(s->pa[i]);
+					s->pa[i] = 0;
+				}
+			}
+			memset(s, 0, sizeof(*s));
+			s->used = 0;
+		}
+		release(&shmtable.lock);
+		return 0;
 	}
 	return -1;
 }

@@ -251,7 +251,7 @@ allocuvm(pde_t *pgdir, uint oldsz, uint newsz)
   return newsz;
 }
 
-// unmapes n-pages from vm
+// mapes n-pages from vm
 int
 allocshmuvm(pde_t *pgdir, void *va, char **pa, int npages, int perm) {
 	for(int i = 0; i < npages; i++) {

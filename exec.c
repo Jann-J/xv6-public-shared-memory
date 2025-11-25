@@ -105,11 +105,13 @@ exec(char *path, char **argv)
   // detach all shared memory attachments for curproc
   for (int i = 0; i < PROC_SHM_MAX; i++) {
           if (curproc->shmid[i] != -1 && curproc->shm_va[i]) {
-                  int shmid = curproc->shmid[i];
+                  int shmid = curproc->shmid[i] - 1;
                   struct shmid_ds *s = &shmtable.shm[shmid];
                   int npages = PGROUNDUP(s->shm_segsz) / PGSIZE;
                   // unmap virtual mapping
-                  deallocshmuvm(curproc->pgdir, curproc->shm_va[i], npages, 0);
+                  if ( deallocshmuvm(curproc->pgdir, curproc->shm_va[i], npages, 0) < 0) {
+			  panic();
+		  }
 
                   acquire(&shmtable.lock);
                   if (s->shm_nattch > 0)

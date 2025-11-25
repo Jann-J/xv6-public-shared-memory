@@ -223,14 +223,14 @@ fork(void)
 
 	// if shm, then map it to new process
 	if(np->shmid[i] != -1){
-		int shmid = np->shmid[i];
-		struct shmid_ds *s = &shmtable.shm[shmid];
+		int index = np->shmid[i] - 1;
+		struct shmid_ds *s = &shmtable.shm[index];
 		int npages = PGROUNDUP(s->shm_segsz) / PGSIZE;
 
 		acquire(&shmtable.lock);
 		shmtable.shm[shmid].shm_nattch++;
 		release(&shmtable.lock);
-		if (allocshmuvm(np->pgdir, np->shm_va[i], s->pa, npages, PTE_W | PTE_U | PTE_P) < 0) {
+		if (allocshmuvm(np->pgdir, np->shm_va[i], s->pa, npages, ) < 0) {
 			cprintf("fork: shared memory mapping failed for shmid %d\n", shmid);
 			// deallocate any partial mappings for safety
 			deallocshmuvm(np->pgdir, np->shm_va[i], npages, 0);
@@ -276,20 +276,30 @@ exit(void)
   // detach all shared memory attachments for curproc
   for (int i = 0; i < PROC_SHM_MAX; i++) {
 	  if (curproc->shmid[i] != -1 && curproc->shm_va[i]) {
-		  int shmid = curproc->shmid[i];
-		  struct shmid_ds *s = &shmtable.shm[shmid];
+		  int index = curproc->shmid[i] - 1;
+		  struct shmid_ds *s = &shmtable.shm[index];
 		  int npages = PGROUNDUP(s->shm_segsz) / PGSIZE;
 		  // unmap virtual mapping
-		  deallocshmuvm(curproc->pgdir, curproc->shm_va[i], npages, 0);
+		  if(deallocshmuvm(curproc->pgdir, curproc->shm_va[i], npages, 0) < 0) {
+			panic("");
+		  }
 
 		  acquire(&shmtable.lock);
-		  if (s->shm_nattch > 0)
-			  s->shm_nattch--;
-		  release(&shmtable.lock);
+		  s->shm_nattch--;
+		  if(s->shm_nattch == 0 && (s->shm_perm.mode & SHM_DEST)) {
+                        for(int i = 0; i < npages; i++) {
+                                if(s->pa[i]) {
+                                        kfree(s->pa[i]);
+                                        s->pa[i] = 0;
+                                }
+                        }
+                        memset(s, 0, sizeof(*s));
+                        s->used = 0;
+                }
+		release(&shmtable.lock);
 
 		curproc->shmid[i] = -1;
 		curproc->shm_va[i] = 0;
-		freeshm(shmid);
 	  }
   }
   begin_op();
