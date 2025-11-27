@@ -50,8 +50,7 @@ int find_shm_by_key(int key)
 // janhavi: look at EACCESS -> ipc_perm
 int
 shmget(uint key, uint size, int shmflg) {
-	int found, shmi, num_pages;
-	char *pa;
+	int found, shmi;
 	acquire(&shmtable.lock);
 
 	if(key == IPC_PRIVATE) {
@@ -73,7 +72,7 @@ shmget(uint key, uint size, int shmflg) {
 		s->shm_nattch = 0;
 
 		release(&shmtable.lock);
-		return shmi;
+		return shmi + 1;
 	}
 
 	found = find_shm_by_key(key);
@@ -138,7 +137,7 @@ shmget(uint key, uint size, int shmflg) {
 	s->shm_perm.mode = (shmflg & MODE_MASK);
 	s->shm_nattch = 0;
 	release(&shmtable.lock);
-	return shmi;
+	return shmi+1;
 }
 
 /* finds contigous virtual memory space (page aligned) for n-pages*/
@@ -226,7 +225,7 @@ void
 				for(int j = 0; j < i; j++)
 				kfree(s->pa[j]);
 				release(&shmtable.lock);
-				return -ENOMEM;
+				return (void *)-1;
 			}
 			memset(pa, 0, PGSIZE);
 			s->pa[i] = pa;
@@ -288,7 +287,7 @@ shmdt(void *addr)
 {
 	struct proc *p = myproc();
 	struct shmid_ds *s;
-	int index, npages;
+	int index, npages, pi = -1;
 	if(addr == 0){
 		return -1;
 	}
@@ -297,38 +296,37 @@ shmdt(void *addr)
 		if(p->shm_va[i] == addr && p->shmid[i] != -1){
 			// detach this shared memory
 			index = p->shmid[i] - 1;
+			pi = i;
 			break;
 		}
-		if (i == PROC_SHM_MAX)
-			return -EINVAL;
-
-		if(index < 0 || index >= SHM_MAX){
-			return -1;
-		}
-		s = &shmtable.shm[index];
-		npages = PGROUNDUP(s->shm_segsz) / PGSIZE;
-		if(deallocshmuvm(p->pgdir, addr, npages, 0) < 0) {
-			return -EINVAL;
-		}
-		p->shmid[i] = -1;
-		p->shm_va[i] = 0;
-
-		acquire(&shmtable.lock);
-		s->shm_nattch--;
-		if(s->shm_nattch == 0 && (s->shm_perm.mode & SHM_DEST)) {
-			for(int i = 0; i < npages; i++) {
-				if(s->pa[i]) {
-					kfree(s->pa[i]);
-					s->pa[i] = 0;
-				}
-			}
-			memset(s, 0, sizeof(*s));
-			s->used = 0;
-		}
-		release(&shmtable.lock);
-		return 0;
 	}
-	return -1;
+	if(pi == -1 || index < 0 || index >= SHM_MAX){
+		return -1;
+	}
+	s = &shmtable.shm[index];
+	if(!s->used)
+		return -EINVAL;
+	npages = PGROUNDUP(s->shm_segsz) / PGSIZE;
+	if(deallocshmuvm(p->pgdir, addr, npages, 0) < 0) {
+			return -EINVAL;
+	}
+	p->shmid[pi] = -1;
+	p->shm_va[pi] = 0;
+
+	acquire(&shmtable.lock);
+	if(s->shm_nattch > 0)
+		s->shm_nattch--;
+	if(s->shm_nattch == 0 && (s->shm_perm.mode & SHM_DEST)) {
+		for(int i = 0; i < npages; i++) {
+			if(s->pa[i]) {
+				kfree(s->pa[i]);
+				s->pa[i] = 0;
+			}
+		}
+		memset(s, 0, sizeof(*s));
+	}
+	release(&shmtable.lock);
+	return 0;
 }
 
 int
@@ -339,7 +337,7 @@ shmctl(int shmid, int cmd, struct shmid_ds *buf)
 	if(shmid <= 0 || shmid > SHM_MAX)
 		return -EINVAL;
 	index = shmid - 1;
-	aquire(&shmtable.lock);
+	acquire(&shmtable.lock);
 	s = &shmtable.shm[index];
 
 	if(!s->used) {
@@ -351,6 +349,7 @@ shmctl(int shmid, int cmd, struct shmid_ds *buf)
 		case IPC_RMID:
 			s->shm_perm.mode |= SHM_DEST;
 			if(s->shm_nattch == 0) {
+				int npages = PGROUNDUP(s->shm_segsz) / PGSIZE; 
 				for(int i = 0; i < npages; i++) {
 					if(s->pa[i]) {
 						kfree(s->pa[i]);
@@ -376,20 +375,16 @@ shmctl(int shmid, int cmd, struct shmid_ds *buf)
 			break;
 
 		case IPC_SET:
-			int mode;
+			// int mode;
 
-			struct shmid_ds temp;
-			if(copyin(p->pgdir, (char*)&temp, (uint)buf, sizeof(temp)) < 0) {
-				release(&shmtable.lock);
-				return -EFAULT;
-			}
+			// struct shmid_ds temp;
+			// if(copyin(myproc()->pgdir, (char*)&temp, (uint)buf, sizeof(temp)) < 0) {
+			// 	release(&shmtable.lock);
+			// 	return -EFAULT;
+			// }
 
-			s->shm_perm.mode = (s->shm_perm.mode & ~MODE_MASK) |
-				(temp.shm_perm.mode & MODE_MASK);
-			break; 
-
-		case IPC_INFO:
-			
+			// s->shm_perm.mode = (s->shm_perm.mode & ~MODE_MASK) |
+			// 	(temp.shm_perm.mode & MODE_MASK);
 			break;
 
 		case IPC_INFO:
@@ -401,7 +396,7 @@ shmctl(int shmid, int cmd, struct shmid_ds *buf)
 			info.shmseg = PROC_SHM_MAX;
 			info.shmall = SHM_MAX * SHM_PAGES_MAX;
 
-			if(copyout(p->pgdir, (uint)buf, (char*)&info, sizeof(info)) < 0){
+			if(copyout(myproc()->pgdir, (uint)buf, (char*)&info, sizeof(info)) < 0){
 				release(&shmtable.lock);
 				return -EFAULT;
 			}
@@ -418,20 +413,7 @@ shmctl(int shmid, int cmd, struct shmid_ds *buf)
                 		return -EACCES;
             		}
 
-            		if(copyout(p->pgdir, (uint)buf, (char*)s, sizeof(*s)) < 0){
-                		release(&shmtable.lock);
-                		return -EFAULT;
-            		}
-            		release(&shmtable.lock);
-            		return shmid;
-
-		case SHM_STAT_ANY:
-            		if(!s->used){
-                		release(&shmtable.lock);
-                		return -EINVAL;
-            		}
-
-            		if(copyout(p->pgdir, (uint)buf, (char*)s, sizeof(*s)) < 0){
+			if(copyout(myproc()->pgdir, (uint)buf, (char*)s, sizeof(*s)) < 0){
                 		release(&shmtable.lock);
                 		return -EFAULT;
             		}

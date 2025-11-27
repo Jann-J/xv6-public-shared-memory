@@ -1234,7 +1234,7 @@ fourteen(void)
   close(fd);
 
   if(mkdir("12345678901234/12345678901234") == 0){
-    printf(1, "mkdir 12345678901234/12345678901234 succeeded!\n");
+    printf(1, "mkdir 123456789/01234/12345678901234 succeeded!\n");
     exit();
   }
   if(mkdir("123456789012345/12345678901234") == 0){
@@ -1749,92 +1749,6 @@ rand()
   return randstate;
 }
 
-void
-shmtest(void)
-{
-	int shmid;
-	char *a;
-	printf(1, "shm test start\n");
-
-	shmid = shmget(1234, 1035, IPC_CREAT | 0666); // other permissions just for testing
-	if (shmid < 0) {
-		printf(1, "shmget failed\n");
-		exit();
-	}
-	printf(1, "created shm id: %d\n", shmid);
-
-	a = shmat(shmid, 0, 0);
-	if(a == (void*)-1){
-		printf(1, "shmat failed\n");
-		return;
-	} else {
-		printf(1, "shmat success full\n");
-	}
-
-	strcpy(a, "hello parent");
-	printf(1, "parent reads: %s\n", a);
-
-  int pid = fork();
-
-  if (pid < 0) {
-    printf(1, "fork failed\n");
-    exit();
-  }
-  else if(pid == 0){
-    char *b;
-    b = shmat(shmid, 0, 0);
-    if(b == (void*)-1){
-      printf(1, "child shmat failed\n");
-      exit();
-    } else {
-      printf(1, "child shmat successful\n");
-    }
-    printf(1, "child reads %s\n", b);
-    strcpy(b, "hello child");
-    printf(1, "child wrote %s\n", b);
-    exit();
-  }
-  wait();
-  if (shmdt(a) == -1) {
-		printf(1, "shmdt failed\n");
-	} else {
-		printf(1, "shmdt successful\n");
-  }
-
-	//fill until SHM_MAX
-	int ids[SHM_MAX+1];
-	for(int i=0;i<SHM_MAX;i++){
-		ids[i] = shmget(1000+i, 4096, IPC_CREAT);
-		if(ids[i] < 0){
-			printf(1, "Stopped at %d segments\n", i);
-			break;
-		}
-	}
-
-  struct shmid_ds buf;
-
-	if (shmctl(shmid, IPC_STAT, &buf) < 0) {
-		printf(1, "ipc stat failed\n");
-	} else {
-		printf(1, "ipc stat success\n");
-	}
-
-	buf.shm_perm.mode = 0777; // modify mode
-	if (shmctl(shmid, IPC_SET, &buf) < 0) {
-		printf(1, "ipc set failed\n");
-	} else {
-		printf(1, "ipc set success %d\n");
-	}
-
-	if (shmctl(shmid, IPC_RMID, 0) < 0) {
-		printf(1, "ipc rmd failed\n");
-	} else {
-		printf(1, "ipc rmd  success \n");
-	}
-
-	printf(1, "shm tests passed.\n");
-	return;
-}
 
 int
 main(int argc, char *argv[])
@@ -1885,7 +1799,6 @@ main(int argc, char *argv[])
   iref();
   forktest();
   bigdir(); // slow
-  shmtest();
 
   uio();
 

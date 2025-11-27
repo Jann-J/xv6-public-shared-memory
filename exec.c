@@ -36,13 +36,7 @@ exec(char *path, char **argv)
     goto bad;
   if(elf.magic != ELF_MAGIC)
     goto bad;
-/*
-  for(int i = 0; i < PROC_SHM_MAX; i++){
-    if(curproc->shmid[i] != -1 && curproc->shm_va[i] != 0){
-      shmdt(curproc->shm_va[i]);
-    }
-  }
-*/
+
   if((pgdir = setupkvm()) == 0)
     goto bad;
 
@@ -95,11 +89,59 @@ exec(char *path, char **argv)
   if(copyout(pgdir, sp, ustack, (3+argc+1)*4) < 0)
     goto bad;
 
-  // Save program name for debugging.
   for(last=s=path; *s; s++)
     if(*s == '/')
       last = s+1;
   safestrcpy(curproc->name, last, sizeof(curproc->name));
+
+  for (int i = 0; i < PROC_SHM_MAX; i++) {
+    int shmid = curproc->shmid[i];
+    void *shmva = curproc->shm_va[i];
+
+    if (shmid == -1 || shmva == 0)
+      continue;
+
+    int idx = shmid - 1;
+    if (idx < 0 || idx >= SHM_MAX) {
+      curproc->shmid[i] = -1;
+      curproc->shm_va[i] = 0;
+      cprintf("exec: corrupt shmid slot %d, cleared\n", i);
+      continue;
+    }
+
+    struct shmid_ds *s = &shmtable.shm[idx];
+
+    int npages = PGROUNDUP(s->shm_segsz) / PGSIZE;
+    if (npages <= 0) {
+      curproc->shmid[i] = -1;
+      curproc->shm_va[i] = 0;
+      continue;
+    }
+
+    deallocshmuvm(curproc->pgdir, shmva, npages, 0);
+
+    lcr3(V2P(curproc->pgdir));
+
+    curproc->shmid[i] = -1;
+    curproc->shm_va[i] = 0;
+
+    acquire(&shmtable.lock);
+    if (s->used) {
+      if (s->shm_nattch > 0)
+        s->shm_nattch--;
+      if (s->shm_nattch == 0 && (s->shm_perm.mode & SHM_DEST)) {
+        for (int p = 0; p < npages; p++) {
+          if (s->pa[p]) {
+            kfree(s->pa[p]);
+            s->pa[p] = 0;
+          }
+        }
+        memset(s, 0, sizeof(*s));
+      }
+    }
+    release(&shmtable.lock);
+  }
+
 
   // Commit to the user image.
   oldpgdir = curproc->pgdir;
@@ -108,27 +150,7 @@ exec(char *path, char **argv)
   curproc->tf->eip = elf.entry;  // main
   curproc->tf->esp = sp;
   switchuvm(curproc);
-  // detach all shared memory attachments for curproc
-  for (int i = 0; i < PROC_SHM_MAX; i++) {
-          if (curproc->shmid[i] != -1 && curproc->shm_va[i]) {
-                  int shmid = curproc->shmid[i] - 1;
-                  struct shmid_ds *s = &shmtable.shm[shmid];
-                  int npages = PGROUNDUP(s->shm_segsz) / PGSIZE;
-                  // unmap virtual mapping
-                  if ( deallocshmuvm(curproc->pgdir, curproc->shm_va[i], npages, 0) < 0) {
-			  panic();
-		  }
 
-                  acquire(&shmtable.lock);
-                  if (s->shm_nattch > 0)
-                          s->shm_nattch--;
-                  release(&shmtable.lock);
-
-                curproc->shmid[i] = -1;
-                curproc->shm_va[i] = 0;
-                freeshm(shmid);
-          }
-  }
   freevm(oldpgdir);
   return 0;
 
