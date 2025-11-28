@@ -254,11 +254,17 @@ allocuvm(pde_t *pgdir, uint oldsz, uint newsz)
 // mapes n-pages from vm
 int
 allocshmuvm(pde_t *pgdir, void *va, char **pa, int npages, int perm) {
+	pte_t *pte;
+	char *a;
 	for(int i = 0; i < npages; i++) {
 		if(mappages(pgdir, (char *)va + i * PGSIZE, PGSIZE, V2P(pa[i]), perm) < 0) {
 			for(int j = 0; j < i; j++) {
-				// unmap
-				return ENOMEM;
+				a = (char *)va + j * PGSIZE;
+				pte = walkpgdir(pgdir, a, 0);
+				if(!pte || !(*pte & PTE_P))
+					continue;
+				*pte = 0;
+				return -1;
 			}
 		}
 	}
@@ -298,10 +304,9 @@ deallocuvm(pde_t *pgdir, uint oldsz, uint newsz)
 // unmaps pages for shared memory
 // or a flag stating to flush all or npages.
 int
-deallocshmuvm(pde_t *pgdir, void *va, int npages, int unmap)
+deallocshmuvm(pde_t *pgdir, void *va, int npages)
 {
 	pte_t *pte;
-	uint pa;
 	char *a, *end;
 	if(va == 0 || npages <= 0)
 		return -1;
@@ -312,9 +317,6 @@ deallocshmuvm(pde_t *pgdir, void *va, int npages, int unmap)
 		pte = walkpgdir(pgdir, a, 0);
 		if(!pte || !(*pte & PTE_P))
 			continue;
-		pa = PTE_ADDR(*pte);
-		if(pa == 0)
-			panic("kfree");
 		*pte = 0;
 	}
 	return 0;

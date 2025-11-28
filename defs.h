@@ -179,7 +179,7 @@ char*           uva2ka(pde_t*, char*);
 int             allocuvm(pde_t*, uint, uint);
 int             deallocuvm(pde_t*, uint, uint);
 int		allocshmuvm(pde_t*, void*, char**, int, int);
-int		deallocshmuvm(pde_t*, void*, int, int);
+int		deallocshmuvm(pde_t*, void*, int);
 void            freevm(pde_t*);
 void            inituvm(pde_t*, char*, uint);
 int             loaduvm(pde_t*, char*, struct inode*, uint, uint);

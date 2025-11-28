@@ -215,33 +215,18 @@ fork(void)
   np->cwd = idup(curproc->cwd);
 
   safestrcpy(np->name, curproc->name, sizeof(curproc->name));
+  for(i = 0; i < PROC_SHM_MAX; i++){
+	np->shm_va[i] = curproc->shm_va[i];
+	np->shmid[i] = curproc->shmid[i];
+	if(np->shmid[i] != -1){
+		int index = np->shmid[i] - 1;
+		struct shmid_ds *s = &shmtable.shm[index];
 
-  // copy shared memory mapping
-  // for(i = 0; i < PROC_SHM_MAX; i++){
-	// np->shm_va[i] = curproc->shm_va[i];
-	// np->shmid[i] = curproc->shmid[i];
-
-	// // if shm, then map it to new process
-	// if(np->shmid[i] != -1){
-	// 	int index = np->shmid[i] - 1;
-	// 	struct shmid_ds *s = &shmtable.shm[index];
-	// 	int npages = PGROUNDUP(s->shm_segsz) / PGSIZE;
-
-	// 	acquire(&shmtable.lock);
-	// 	shmtable.shm[index].shm_nattch++;
-	// 	release(&shmtable.lock);
-	// 	if (allocshmuvm(np->pgdir, np->shm_va[i], s->pa, npages, PTE_P | PTE_W | PTE_U) < 0) {
-	// 		cprintf("fork: shared memory mapping failed for shmid %d\n", index + 1);
-	// 		// deallocate any partial mappings for safety
-	// 		deallocshmuvm(np->pgdir, np->shm_va[i], npages, 0);
-	// 		np->shm_va[i] = 0;
-	// 		np->shmid[i] = -1;
-	// 		acquire(&shmtable.lock);
-	// 		shmtable.shm[index].shm_nattch--;
-	// 		release(&shmtable.lock);
-	// 	}
-	// }
-  // }
+		acquire(&shmtable.lock);
+		s->shm_nattch++;
+		release(&shmtable.lock);
+	}
+  }
   pid = np->pid;
 
   acquire(&ptable.lock);
@@ -273,42 +258,22 @@ exit(void)
       curproc->ofile[fd] = 0;
     }
   }
-  // detach all shared memory attachments for curproc
-  for (int i = 0; i < PROC_SHM_MAX; i++) {
-	  if (curproc->shmid[i] != -1 && curproc->shm_va[i]) {
-		  int index = curproc->shmid[i] - 1;
-		  struct shmid_ds *s = &shmtable.shm[index];
-		  int npages = PGROUNDUP(s->shm_segsz) / PGSIZE;
-		  // unmap virtual mapping
-		  if(deallocshmuvm(curproc->pgdir, curproc->shm_va[i], npages, 0) < 0) {
-			panic("");
-		  }
 
-		  acquire(&shmtable.lock);
-		  s->shm_nattch--;
-		  if(s->shm_nattch == 0 && (s->shm_perm.mode & SHM_DEST)) {
-                        for(int i = 0; i < npages; i++) {
-                                if(s->pa[i]) {
-                                        kfree(s->pa[i]);
-                                        s->pa[i] = 0;
-                                }
-                        }
-                        memset(s, 0, sizeof(*s));
-                        s->used = 0;
-                }
-		release(&shmtable.lock);
-
-		curproc->shmid[i] = -1;
-		curproc->shm_va[i] = 0;
-	  }
-  }
   begin_op();
   iput(curproc->cwd);
   end_op();
   curproc->cwd = 0;
+	// detach all shared memory attachments for curproc
+	for (int i = 0; i < PROC_SHM_MAX; i++) {
+		if (curproc->shmid[i] != -1 && curproc->shm_va[i]) {
+			shmdt(curproc->shm_va[i]);
+			curproc->shmid[i] = -1;
+			curproc->shm_va[i] = 0;
+		}
+	}
 
   acquire(&ptable.lock);
-
+ 
   // Parent might be sleeping in wait().
   wakeup1(curproc->parent);
 

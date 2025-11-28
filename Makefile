@@ -184,6 +184,9 @@ UPROGS=\
 	_wc\
 	_zombie\
 	_shmtest\
+	_ipcs\
+	_ipcrm\
+	_ipcmk\
 
 fs.img: mkfs README $(UPROGS)
 	./mkfs fs.img README $(UPROGS)

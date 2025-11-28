@@ -4,9 +4,10 @@
 #define SHM_PAGES_MAX	(SHM_SEG_MAX / PGSIZE)
 
 // permissions used for mode of segment
-#define SHM_R		0400   // read permission
-#define SHM_W		0200   // write permission
-#define MODE_MASK	0777
+#define SHM_R		0400	// read permission
+#define SHM_W		0200	// write permission
+#define MODE_MASK	0777	// mask permissions
+				// other than read write
 
 #define IPC_STAT 0
 #define IPC_SET  1

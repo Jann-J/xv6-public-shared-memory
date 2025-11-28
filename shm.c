@@ -23,14 +23,12 @@ shminit(void) {
 		s->shm_perm.key = 0;
 		s->shm_perm.mode = 0;
 		s->shm_segsz = 0;
-		//s->shm_cpid = -1;
-		//s->shm_lpid = -1;
 		s->shm_nattch = 0;
 		for (int j = 0; j < SHM_PAGES_MAX; j++)
 			s->pa[j] = 0;
 	}
 
-		shminfo.shmmax = 0x100000;   // 1 MB
+	shminfo.shmmax = 0x100000;   // 1 MB
     	shminfo.shmmin = 1;
     	shminfo.shmmni = SHM_MAX;    // 16
     	shminfo.shmseg = PROC_SHM_MAX;  // 8
@@ -46,8 +44,8 @@ int find_shm_by_key(int key)
 	return -1;
 }
 
-/* returns shmid if shm is created or exists else returns -1*/
-// janhavi: look at EACCESS -> ipc_perm
+/* returns shmid of shared memory segment is allocated is created or existing
+ * one, else negative error*/
 int
 shmget(uint key, uint size, int shmflg) {
 	int found, shmi;
@@ -70,6 +68,7 @@ shmget(uint key, uint size, int shmflg) {
 		s->shm_segsz = size;
 		s->shm_perm.mode = (shmflg & MODE_MASK);
 		s->shm_nattch = 0;
+		s->used = 1;
 
 		release(&shmtable.lock);
 		return shmi + 1;
@@ -77,12 +76,12 @@ shmget(uint key, uint size, int shmflg) {
 
 	found = find_shm_by_key(key);
 
-	if(found != -1) {
+	if(found > 0) {
 		if ((shmflg & IPC_CREAT) && (shmflg & IPC_EXCL)) {
 			release(&shmtable.lock);
 			return -EEXIST;
 		}
-		if(size > shmtable.shm[found].shm_segsz) {
+		if(size > shmtable.shm[found-1].shm_segsz) {
 			release(&shmtable.lock);
 			return -EINVAL;
 		}
@@ -108,27 +107,8 @@ shmget(uint key, uint size, int shmflg) {
 		return -ENOSPC;
 	}
 
-	// maybe use for storing npages, as we calculate it a lot going futher
-	//num_pages = PGROUNDUP(size) / PGSIZE;
-	//if(num_pages > SHM_PAGES_MAX) {
-	//	release(&shmtable.lock);
-	//	return -ENOSPC;
-	//}
-
 	struct shmid_ds *s = &shmtable.shm[shmi];
 	memset(s, 0, sizeof(*s));
-
-	//for(int i = 0; i < num_pages; i++) {
-	//	pa = kalloc();
-	//	if(!pa) {
-	//		for(int j = 0; j < i; j++)
-	//			kfree(s->pa[j]);
-	//		release(&shmtable.lock);
-	//		return -ENOMEM;
-	//	}
-	//	memset(pa, 0, PGSIZE);
-	//	s->pa[i] = pa;
-	//}
 
 	//initialise the shm data
 	s->used = 1;
@@ -154,11 +134,12 @@ void
 		return (void*)-1;
 	for(uint va = start; va + len <= end; va += PGSIZE) {
 		overlap = 0;
-		for (int j = 0; j < SHM_MAX; j++) {
+		for (int j = 0; j < PROC_SHM_MAX; j++) {
 			if (p->shmid[j] == -1 || p->shm_va[j] == 0)
 				continue;
 			// check if any process overlap the length of virtual shm address space we want
-			struct shmid_ds *s = &shmtable.shm[p->shmid[j]];
+			int shmid = p->shmid[j] - 1;
+			struct shmid_ds *s = &shmtable.shm[shmid];
 			int att_npages = PGROUNDUP(s->shm_segsz) / PGSIZE;
 			if(att_npages == 0)
 				continue;
@@ -183,7 +164,7 @@ void
 	struct shmid_ds *s;
 	int perm = PTE_U | PTE_P;
 	int npages;
-	void *pa;
+	char *pa;
 
 	if(shmid <= 0 || shmid > SHM_MAX)
 		return (void *)-1;
@@ -212,7 +193,7 @@ void
 	}
 
 	npages = PGROUNDUP(s->shm_segsz) / PGSIZE;
-	if(npages == 0) {
+	if(npages < 0) {
 		release(&shmtable.lock);
 		return (void *)-1;
 	}
@@ -271,7 +252,7 @@ void
 	}
 
 	if(pi == SHM_MAX) {
-		deallocshmuvm(p->pgdir, shmaddr, npages, 0);
+		deallocshmuvm(p->pgdir, shmaddr, npages);
 		acquire(&shmtable.lock);
                 s->shm_nattch--;
 		release(&shmtable.lock);
@@ -279,7 +260,6 @@ void
 	}
 	return shmaddr;
 }
-
 
 
 int
@@ -294,7 +274,7 @@ shmdt(void *addr)
 
 	for(int i = 0; i < PROC_SHM_MAX; i++){
 		if(p->shm_va[i] == addr && p->shmid[i] != -1){
-			// detach this shared memory
+			// detach this shared emory
 			index = p->shmid[i] - 1;
 			pi = i;
 			break;
@@ -307,7 +287,7 @@ shmdt(void *addr)
 	if(!s->used)
 		return -EINVAL;
 	npages = PGROUNDUP(s->shm_segsz) / PGSIZE;
-	if(deallocshmuvm(p->pgdir, addr, npages, 0) < 0) {
+	if(deallocshmuvm(p->pgdir, addr, npages) < 0) {
 			return -EINVAL;
 	}
 	p->shmid[pi] = -1;
@@ -357,12 +337,11 @@ shmctl(int shmid, int cmd, struct shmid_ds *buf)
 					}
 				}
 				memset(s, 0, sizeof(*s));
-				s->used = 0;
 			}
 			break;
 
 		case IPC_STAT:
-			// copy data to buf
+			// read permissions & copy data to buf
 			if(!(s->shm_perm.mode & SHM_R)) {
 				release(&shmtable.lock);
 				return -EACCES;
@@ -418,7 +397,7 @@ shmctl(int shmid, int cmd, struct shmid_ds *buf)
                 		return -EFAULT;
             		}
             		release(&shmtable.lock);
-            		return shmid;
+			return shmid - 1;
 
 		default:
 			release(&shmtable.lock);
