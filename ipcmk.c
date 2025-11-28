@@ -60,7 +60,7 @@ int main(int argc, char *argv[]){
 		exit();
 	}
 
-	int id = shmget(0, size, IPC_CREAT | mode);
+	int id = shmget(2147483647, size, IPC_CREAT | mode); //INT_MAX
 	if(id < 0){
 		printf(1, "shmget: access denied\n");
 		exit();

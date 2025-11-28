@@ -16,22 +16,24 @@ void rm_id(int id){
 		printf(1, "removed id %d\n", id);
 }
 
-void rm_key(int key){
-	int id = shmget(key, 0, 0);
-	if(id < 0){
-		printf(1, "no segment with key %d\n", key);
-		return;
-	} else if (id == 0){
-		exit();
-	}
-	rm_id(id);
-}
+//void rm_key(int key){
+//	int id = shmget(key, 0, 0);
+//	if(id < 0){
+//		printf(1, "no segment with key %d\n", key);
+//		return;
+//	} else if (id == 0){
+//		exit();
+//	}
+//	rm_id(id);
+//}
 
 void rm_all(){
 	struct shmid_ds s;
 	for(int id = 1; id <= SHM_MAX; id++){
-		if(shmctl(id, IPC_STAT, &s) >= 0)
-			rm_id(id);
+		if(shmctl(id, IPC_STAT, &s) >= 0) {
+			if(id != IPC_PRIVATE)
+				rm_id(id);
+		}
 	}
 }
 
@@ -47,7 +49,7 @@ int main(int argc, char *argv[]){
 	}
 
 	if(argc < 3){
-		printf(1, "usage: ipcrm -m id | -M key | -a\n");
+		printf(1, "usage: ipcrm -m id | -a\n");
 		exit();
 	}
 
@@ -57,12 +59,12 @@ int main(int argc, char *argv[]){
 		exit();
 	}
 
-	if(strcmp(argv[1], "-M") == 0){
-		int key = atoi(argv[2]);
-		rm_key(key);
-		exit();
-	}
-	printf(1, "usage: ipcrm -m id | -M key | -a\n");
+	//if(strcmp(argv[1], "-M") == 0){
+	//	int key = atoi(argv[2]);
+	//	rm_key(key);
+	//	exit();
+	//}
+	printf(1, "usage: ipcrm -m id | -a\n");
 	exit();
 }
 
