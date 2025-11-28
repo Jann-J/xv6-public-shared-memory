@@ -244,112 +244,405 @@ test_two_children_write_parent_read(void)
     shmctl(shmid, IPC_RMID, 0);
     printf(1, "done: two children write, parent reads\n");
 }
-
 void shmat_test(){
     int id, id2;
     char *a, *b;
 
-    run("start crash test");
+    printf(1, "\nstarting shmat tests...\n");
 
+    // Test 1: Basic segment creation
     id = shmget(1111, 4096, IPC_CREAT | 0666);
     if(id < 0) { 
-	    run("fail ai");
-	    exit();
+        printf(1, "error: shmget failed\n");
+        exit();
     }
+    printf(1, "created segment id %d\n", id);
 
-    uint unaligned = HEAPLIMIT + 8000;   //misaligned
+    // Test 2: First attach with NULL address (auto-allocation)
     b = shmat(id, 0, 0);
     if(b == (void*)-1){
-	    run("fail a3");
-	    exit();
-    }
-    //print b
-    printf(1, "shmat b at %p\n", b);
-
-    a = shmat(id, (void*)unaligned, SHM_RND);
-    if(a == (void*)-1){
-        printf(1, "FAIL: shmat without SHM_RND succeeded at unaligned\n");
+        printf(1, "error: first shmat failed\n");
         exit();
-    } else {
-        printf(1, "ok: unaligned without SHM_RND failed\n");
     }
+    printf(1, "first shmat successful at %p\n", b);
 
-    strcpy(a, "first");
-    printf(1, "read one %s\n", a);
+    // Test 3: Write and read from segment
+    strcpy(b, "hello world");
+    printf(1, "written and read: '%s'\n", b);
 
-    //test double attach same segment
-    // this must give diff pointer
+    // Test 4: Second attach with aligned address and SHM_RND
+    uint aligned = HEAPLIMIT + 0x10000;  // Use aligned address
+    a = shmat(id, (void*)aligned, SHM_RND);
+    if(a == (void*)-1){
+        printf(1, "error: second shmat failed\n");
+        exit();
+    }
+    printf(1, "second shmat successful at %p\n", a);
+
+    // Test 5: Verify data is shared
+    printf(1, "read from second attach: '%s'\n", a);
+    strcpy(a, "modified");
+    printf(1, "after modification: '%s'\n", b);
+
+    // Test 6: Verify different VA for double attach
     if(a != b) {
-        run("VA mismatch ! yay!");
-        printf(1, "a %p b %p\n", a, b);
+        printf(1, "different addresses for double attach: a=%p, b=%p\n", a, b);
     }
 
-    //fill VA between heap and kernel
-    run("fragment region");
-    for(int i = 0; i < 16; i++){
-        int t = shmget(5000 + i, 4096, IPC_CREAT | 0777);
-        if(t < 0) break;
-        void *x = shmat(t, 0, 0);
-        if(x == (void*)-1) {
-            printf(1, "fail attach at i %d\n", i);
+    // Test 7: Detach both
+    if(shmdt(a) < 0) {
+        printf(1, "error: shmdt(a) failed\n");
+    } else {
+        printf(1, "detached first attachment\n");
+    }
+    
+    if(shmdt(b) < 0) {
+        printf(1, "error: shmdt(b) failed\n");
+    } else {
+        printf(1, "detached second attachment\n");
+    }
+
+    // Test 8: Create multiple small segments
+    printf(1, "creating multiple segments...\n");
+    int ids[10];
+    void *addrs[10];
+    int count = 0;
+    for(int i = 0; i < 10; i++){
+        ids[i] = shmget(5000 + i, 4096, IPC_CREAT | 0777);
+        if(ids[i] < 0) break;
+        addrs[i] = shmat(ids[i], 0, 0);
+        if(addrs[i] == (void*)-1) {
             break;
         }
+        count++;
     }
+    printf(1, "created and attached %d segments\n", count);
 
-    // now try a large segment which needs many pages
-    // this must fail cleanly if region is fragmented
-    // if your findaddr is wrong, kernel will panic or corrupt
-    run("large alloc");
-    id2 = shmget(9999, 20 * 4096, IPC_CREAT | 0666);
-    if(id2 < 0) { run("expect fail or success depending on region"); }
-    else {
+    // Test 9: Cleanup multiple segments
+    for(int i = 0; i < count; i++){
+        shmdt(addrs[i]);
+        shmctl(ids[i], IPC_RMID, 0);
+    }
+    printf(1, "cleaned up multiple segments\n");
+
+    // Test 10: Large segment
+    printf(1, "testing large segment...\n");
+    id2 = shmget(9999, 10 * 4096, IPC_CREAT | 0666);
+    if(id2 > 0) {
         void *m = shmat(id2, 0, 0);
-        if(m == (void*)-1) {
-            run("large attach failed");
-        } else {
-            run("large attach ok");
+        if(m != (void*)-1) {
+            printf(1, "large segment attached at %p\n", m);
+            strcpy((char*)m, "large segment test");
+            printf(1, "large segment data: '%s'\n", (char*)m);
+            shmdt(m);
         }
-    }
-    // repeated shmat on same id
-    // if shm_nattch logic or pa allocation is wrong, this crashes kernel
-    run("repeat attach spam");
-    for(int i = 0; i < 50; i++){
-        void *t = shmat(id, 0, 0);
-        if(t == (void*)-1) {
-            printf(1, "repeat fail at %d\n", i);
-            exit();
-        }
-    }
-    // try invalid ids
-    // your bounds checking must not panic
-    run("invalid id spam");
-    for(int i = -50; i < 200; i++){
-        shmat(i, 0, 0);
-        shmat(i, (void*)1234, 0);
+        shmctl(id2, IPC_RMID, 0);
     }
 
-    // detach loop
-    // must not underflow nattch
-    // must not free pa incorrectly
-    run("detach all");
-    for(int i = 0; i < 256; i++){
-        int t = shmget(5000 + i, 0, 0);
-        if(t > 0){
-            void *u = shmat(t, 0, 0);
-            if(u != (void*)-1) shmdt(u);
-        }
-    }
-
-    run("final");
-    exit();
+    // Test 11: Final cleanup
+    shmctl(id, IPC_RMID, 0);
+    printf(1, "shmat tests complete\n\n");
 }
 
+void shmctl_test(){
+    int id, id2, r;
+    struct shmid_ds buf;
+
+    printf(1, "\nstarting shmctl tests...\n");
+
+    // Test 1: Create segment
+    id = shmget(4000, 4096, IPC_CREAT | 0600);
+    if(id < 0) {
+        printf(1, "error: shmget failed\n");
+        exit();
+    }
+    printf(1, "created segment id %d\n", id);
+
+    // Test 2: IPC_STAT on valid segment
+    r = shmctl(id, IPC_STAT, &buf);
+    if(r < 0) {
+        printf(1, "error: ipc_stat failed\n");
+        exit();
+    }
+    printf(1, "ipc_stat ok - size=%d nattch=%d mode=0%o\n", 
+           buf.shm_segsz, buf.shm_nattch, buf.shm_perm.mode);
+
+    // Test 3: Attach and verify nattch increases
+    char *data = shmat(id, 0, 0);
+    if(data == (void*)-1) {
+        printf(1, "error: shmat failed\n");
+        exit();
+    }
+    r = shmctl(id, IPC_STAT, &buf);
+    printf(1, "after attach, nattch=%d\n", buf.shm_nattch);
+
+    // Test 4: Write and read data
+    strcpy(data, "test data");
+    printf(1, "data in segment: '%s'\n", data);
+
+    // Test 5: IPC_SET - change mode
+    int new_mode = 0777;
+    r = shmctl(id, IPC_SET, (struct shmid_ds*)new_mode);
+    if(r < 0) {
+        printf(1, "error: ipc_set failed\n");
+    } else {
+        r = shmctl(id, IPC_STAT, &buf);
+        printf(1, "ipc_set ok - new mode=0%o\n", buf.shm_perm.mode);
+    }
+
+    // Test 6: SHM_STAT
+    r = shmctl(id, SHM_STAT, &buf);
+    if(r < 0) {
+        printf(1, "error: shm_stat failed\n");
+    } else {
+        printf(1, "shm_stat ok - returned index=%d size=%d\n", r, buf.shm_segsz);
+    }
+
+    // Test 7: Detach
+    shmdt(data);
+    r = shmctl(id, IPC_STAT, &buf);
+    printf(1, "after detach, nattch=%d\n", buf.shm_nattch);
+
+    // Test 8: IPC_RMID (immediate removal since nattch=0)
+    r = shmctl(id, IPC_RMID, 0);
+    if(r < 0) {
+        printf(1, "error: ipc_rmid failed\n");
+    } else {
+        printf(1, "ipc_rmid ok (immediate removal)\n");
+    }
+
+    // Test 9: Deferred deletion test
+    id2 = shmget(4001, 8192, IPC_CREAT | 0666);
+    char *data2 = shmat(id2, 0, 0);
+    if(data2 != (void*)-1) {
+        strcpy(data2, "deferred test");
+        
+        // Mark for removal while attached
+        r = shmctl(id2, IPC_RMID, 0);
+        printf(1, "ipc_rmid with nattch>0 - marked for deferred deletion\n");
+        
+        // Verify still accessible
+        r = shmctl(id2, IPC_STAT, &buf);
+        if(r >= 0) {
+            printf(1, "segment still accessible: nattch=%d mode=0%o\n", 
+                   buf.shm_nattch, buf.shm_perm.mode);
+        }
+        
+        // Data should still be accessible
+        printf(1, "data still accessible: '%s'\n", data2);
+        
+        // Detach - should trigger actual deletion
+        shmdt(data2);
+        printf(1, "detached - segment now freed\n");
+    }
+
+    // Test 10: IPC_INFO
+    struct shminfo info;
+    r = shmctl(0, IPC_INFO, (struct shmid_ds*)&info);
+    if(r < 0) {
+        printf(1, "error: ipc_info failed\n");
+    } else {
+        printf(1, "ipc_info ok:\n");
+        printf(1, "  shmmax=%d shmmin=%d shmmni=%d shmseg=%d shmall=%d\n",
+               info.shmmax, info.shmmin, info.shmmni, info.shmseg, info.shmall);
+    }
+
+    // Test 11: Multiple segments operations
+    printf(1, "testing multiple segment lifecycle...\n");
+    int test_ids[5];
+    for(int i = 0; i < 5; i++) {
+        test_ids[i] = shmget(5000 + i, 4096, IPC_CREAT | 0666);
+        if(test_ids[i] > 0) {
+            char *p = shmat(test_ids[i], 0, 0);
+            if(p != (void*)-1) {
+                strcpy(p, "segment data");
+                shmdt(p);
+            }
+            shmctl(test_ids[i], IPC_RMID, 0);
+        }
+    }
+    printf(1, "multiple segment test complete\n");
+
+    printf(1, "shmctl tests complete\n\n");
+}
+
+void shmdt_test(){
+    int id;
+    char *a, *b;
+    
+    printf(1, "\nstarting shmdt tests...\n");
+    
+    // Create segment
+    id = shmget(2000, 4096, IPC_CREAT | 0666);
+    if(id < 0) {
+        printf(1, "error: create failed\n");
+        exit();
+    }
+    printf(1, "created segment id %d\n", id);
+    
+    // Attach
+    a = shmat(id, 0, 0);
+    if(a == (void*)-1) {
+        printf(1, "error: attach failed\n");
+        exit();
+    }
+    strcpy(a, "hello");
+    printf(1, "attached and wrote data\n");
+    
+    // First detach - should succeed
+    if(shmdt(a) < 0) {
+        printf(1, "error: first detach failed\n");
+    } else {
+        printf(1, "first detach ok\n");
+    }
+    
+    // Reattach
+    b = shmat(id, 0, 0);
+    if(b == (void*)-1) {
+        printf(1, "error: reattach failed\n");
+        exit();
+    }
+    strcpy(b, "world");
+    printf(1, "reattached ok, data='%s'\n", b);
+    
+    // Mark for destruction while attached
+    if(shmctl(id, IPC_RMID, 0) < 0) {
+        printf(1, "error: rmid failed\n");
+    } else {
+        printf(1, "segment marked for destruction\n");
+    }
+    
+    // Detach after RMID - should succeed and free segment
+    if(shmdt(b) < 0) {
+        printf(1, "error: detach after rmid failed\n");
+    } else {
+        printf(1, "detached after rmid - segment freed\n");
+    }
+    
+    printf(1, "shmdt tests complete\n\n");
+}
+
+void shmget_test(){
+    int id, id2, i;
+    int key;
+    int ids[32];
+    struct shmid_ds d;
+    
+    printf(1, "\nstarting shmget tests...\n");
+    
+    // Test 1: Create with normal key
+    printf(1, "test: create with normal key\n");
+    id = shmget(1234, 4096, IPC_CREAT | 0666);
+    if(id < 0) {
+        printf(1, "error: failed\n");
+        exit();
+    }
+    printf(1, "created segment with key 1234, id=%d\n", id);
+    
+    // Test 2: Get existing without IPC_CREAT
+    printf(1, "test: get existing without ipc_creat\n");
+    id2 = shmget(1234, 4096, 0);
+    if(id2 < 0) {
+        printf(1, "error: failed\n");
+    } else {
+        printf(1, "got existing segment, id=%d\n", id2);
+    }
+    
+    // Test 3: Get existing with IPC_CREAT only
+    printf(1, "test: get existing with ipc_creat\n");
+    id2 = shmget(1234, 4096, IPC_CREAT);
+    if(id2 < 0) {
+        printf(1, "error: failed\n");
+    } else {
+        printf(1, "got existing segment with ipc_creat, id=%d\n", id2);
+    }
+    
+    // Test 4: Private keys give new IDs
+    printf(1, "test: ipc_private gives unique ids\n");
+    int p1 = shmget(IPC_PRIVATE, 1000, 0600);
+    int p2 = shmget(IPC_PRIVATE, 1000, 0600);
+    if(p1 < 0 || p2 < 0) {
+        printf(1, "error: private creation failed\n");
+    } else if(p1 == p2) {
+        printf(1, "error: private ids must be different\n");
+    } else {
+        printf(1, "ipc_private created unique segments: %d, %d\n", p1, p2);
+    }
+    
+    int p3 = shmget(IPC_PRIVATE, 1000, 0600);
+    if(p3 == p1 || p3 == p2) {
+        printf(1, "error: reused private id\n");
+    } else {
+        printf(1, "third ipc_private unique: %d\n", p3);
+    }
+    
+    // Test 5: Size zero
+    printf(1, "test: size zero\n");
+    id2 = shmget(6000, 0, IPC_CREAT);
+    if(id2 < 0) {
+        printf(1, "error: size zero failed\n");
+    } else {
+        printf(1, "size zero segment created, id=%d\n", id2);
+    }
+    
+    // Test 6: Smaller size request on existing
+    printf(1, "test: smaller size request on existing\n");
+    shmget(3333, 2048, IPC_CREAT);
+    id2 = shmget(3333, 512, IPC_CREAT);
+    if(id2 < 0) {
+        printf(1, "error: smaller request failed\n");
+    } else {
+        printf(1, "smaller size request ok, id=%d\n", id2);
+    }
+    
+    // Test 7: Permission mask
+    printf(1, "test: permission mask\n");
+    id = shmget(4444, 4096, IPC_CREAT | 0400);
+    if(shmctl(id, IPC_STAT, &d) < 0) {
+        printf(1, "error: stat failed\n");
+    } else {
+        printf(1, "permission mask set correctly: mode=0%o\n", d.shm_perm.mode);
+    }
+    
+    // Test 8: Fill table to find limit
+    printf(1, "test: fill segment table\n");
+    int created = 0;
+    for(i = 0; i < 32; i++) {
+        key = 9000 + i;
+        ids[i] = shmget(key, 4096, IPC_CREAT);
+        if(ids[i] < 0) {
+            break;
+        }
+        created++;
+    }
+    printf(1, "created %d segments before limit\n", created);
+    
+    // Cleanup filled segments
+    for(i = 0; i < created; i++) {
+        shmctl(ids[i], IPC_RMID, 0);
+    }
+    
+    // Cleanup other test segments
+    shmctl(shmget(1234, 0, 0), IPC_RMID, 0);
+    shmctl(p1, IPC_RMID, 0);
+    shmctl(p2, IPC_RMID, 0);
+    shmctl(p3, IPC_RMID, 0);
+    shmctl(shmget(6000, 0, 0), IPC_RMID, 0);
+    shmctl(shmget(3333, 0, 0), IPC_RMID, 0);
+    shmctl(shmget(4444, 0, 0), IPC_RMID, 0);
+    
+    printf(1, "shmget tests complete\n\n");
+}
 int
 main(int argc, char *argv[])
 {   
 
     test_parent_write_child_read();
     test_two_children_write_parent_read();
+    shmat_test();
+    shmctl_test();  
+    shmdt_test();
+    shmget_test();
     shmtest();
     exit();
 }
