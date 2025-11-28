@@ -114,6 +114,43 @@ shmget(uint key, uint size, int shmflg) {
 	release(&shmtable.lock);
 	return shmi+1;
 }
+void
+*findaddrshmrnd(struct proc *p, uint addr, int npages, int flag) {
+	uint len = npages * PGSIZE;
+	cprintf("shmat addr %x\n", (uint)addr);
+
+	if(flag & SHM_RND)
+		addr = PGROUNDDOWN(addr);
+	else {
+		if(addr % PGSIZE != 0) {
+			release(&shmtable.lock);
+			return (void*)-1;
+		}
+	}
+cprintf("shmat addr %x\n", (uint)addr);
+	uint start = addr;
+	uint end = addr + len;
+	if(start < HEAPLIMIT || end > KERNBASE) {
+		release(&shmtable.lock);
+		return (void*) -1;
+	}
+cprintf("shmat addr %x\n", (uint)addr);
+
+	for(int i = 0; i < PROC_SHM_MAX; i++){
+		if(p->shmid[i] == -1 || p->shm_va[i] == 0)
+			continue;
+
+		int shmid = p->shmid[i] - 1;
+		struct shmid_ds *s = &shmtable.shm[shmid];
+		int att_npages = PGROUNDUP(s->shm_segsz) / PGSIZE;
+		int vas = (uint)p->shm_va[i];		// va start
+		uint vae = vas + att_npages * PGSIZE;	// va end
+		if(!(end <= vas || start >= vae))
+			return (void*) -1;
+	}
+cprintf("shmat addr %x\n", (uint)addr);
+	return (void*)addr;
+}
 
 /* finds contigous virtual memory space (page aligned) for n-pages*/
 void
@@ -174,16 +211,7 @@ void
 		return (void *)-1;
 	}
 
-	if(flag & SHM_RDONLY) {
-		if(!(s->shm_perm.mode & SHM_R)) {
-			release(&shmtable.lock);
-			return (void *)-1;	// -EACCESS
-		}
-	} else {
-		if(!(s->shm_perm.mode & SHM_W)) {
-		release(&shmtable.lock);
-		return (void *)-1;	// -EACCES
-		}
+	if(!(flag & SHM_RDONLY)) {
 		perm |= PTE_W;
 	}
 
@@ -191,6 +219,31 @@ void
 	if(npages < 0) {
 		release(&shmtable.lock);
 		return (void *)-1;
+	}
+
+	// finding virtual address region
+        if(shmaddr) {
+
+		uint start = (uint)shmaddr;
+		if(start > KERNBASE || start < HEAPLIMIT)
+			return (void*)-1;
+		shmaddr = findaddrshmrnd(p, start, npages, flag);
+		cprintf("shmat addr %x\n", (uint)shmaddr);
+		if(shmaddr == (void*)-1) {
+			release(&shmtable.lock);
+			return (void*)-1;
+		}
+	} else {
+		shmaddr = findaddr(p, npages);
+		cprintf("shmat addr %x\n", (uint)shmaddr);
+		if(shmaddr == (void*)-1) {
+			release(&shmtable.lock);
+			return (void*)-1;       // ENOMEM
+		}
+	}
+	if((uint)shmaddr % PGSIZE != 0) {
+		release(&shmtable.lock);
+		return (void*)-1;
 	}
 
 	// for first memory attach, allocate memory
@@ -205,19 +258,6 @@ void
 			}
 			memset(pa, 0, PGSIZE);
 			s->pa[i] = pa;
-		}
-	}
-
-	// finding virtual address region
-	if(shmaddr) {
-		release(&shmtable.lock);
-		cprintf("haven't handled this yet.\n");
-		return (void *)-1;
-	} else {
-		shmaddr = findaddr(p, npages);
-		if(shmaddr == (void*)-1) {
-			release(&shmtable.lock);
-			return (void*)-1;	// ENOMEM
 		}
 	}
 
@@ -310,13 +350,14 @@ shmctl(int shmid, int cmd, struct shmid_ds *buf)
 	struct shmid_ds *s;
 	int index;
 	
-	// Special handling for IPC_INFO - doesn't need a valid shmid
+	// Special handling for IPC_INFO
+	//doesn't need a valid shmid
 	if(cmd == IPC_INFO) {
 		struct shminfo shminfo;
-		shminfo.shmmax = SHM_SEG_MAX;   // 1 MB
+		shminfo.shmmax = SHM_SEG_MAX;
 		shminfo.shmmin = 1;
-		shminfo.shmmni = SHM_MAX;       // 16
-		shminfo.shmseg = PROC_SHM_MAX;  // 8
+		shminfo.shmmni = SHM_MAX;
+		shminfo.shmseg = PROC_SHM_MAX;
 		shminfo.shmall = SHM_MAX * SHM_PAGES_MAX;
 		
 		if(copyout(myproc()->pgdir, (uint)buf, (void*)&shminfo, sizeof(struct shminfo)) < 0) {
@@ -355,11 +396,6 @@ shmctl(int shmid, int cmd, struct shmid_ds *buf)
 
 		case IPC_STAT:
 			// read permissions & copy data to buf
-			if(!(s->shm_perm.mode & SHM_R)) {
-				release(&shmtable.lock);
-				return -EACCES;
-			}
-
 			if(copyout(myproc()->pgdir, (uint)buf, (char *)s, sizeof(struct shmid_ds)) < 0){
 				release(&shmtable.lock);
 				return -EFAULT;		
@@ -376,11 +412,6 @@ shmctl(int shmid, int cmd, struct shmid_ds *buf)
     		break;
 
 		case SHM_STAT:
-			if(!(s->shm_perm.mode & SHM_R)) {
-				release(&shmtable.lock);
-				return -EACCES;
-			}
-
 			if(copyout(myproc()->pgdir, (uint)buf, (char*)s, sizeof(*s)) < 0){
 				release(&shmtable.lock);
 				return -EFAULT;

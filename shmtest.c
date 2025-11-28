@@ -16,6 +16,17 @@ void run(char *msg) {
     printf(1, "%s\n", msg);
 }
 
+void show(int id) {
+  struct shmid_ds s;
+  int r = shmctl(id, IPC_STAT, &s);
+  if(r < 0) {
+    printf(1, "stat %d failed\n", id);
+    return;
+  }
+  printf(1, "id %d size %d nattch %d mode %o\n",
+        id, s.shm_segsz, s.shm_nattch, s.shm_perm.mode);
+}
+
 void
 shmtest(void)
 {
@@ -51,25 +62,32 @@ shmtest(void)
         exit();
     }
     else if (pid == 0) {
-        // Child
-        char *b = shmat(shmid, 0, 0);
-        if (b == (void*)-1) {
-            printf(1, "child shmat failed\n");
-            exit();
-        }
-        printf(1, "child shmat successful\n");
+        show(shmid);
+	    char *args[] = { "ls", 0 };
+	    exec("ls", args);
+	    printf(1, "child exec failed\n");
+	    exit();
+	    // Child
+        // char *b = shmat(shmid, 0, 0);
+        // if (b == (void*)-1) {
+        //     printf(1, "child shmat failed\n");
+        //     exit();
+    	//     }
+        // printf(1, "child shmat successful\n");
 
-        printf(1, "child reads: %s\n", b);
+        // printf(1, "child reads: %s\n", b);
 
-        strcpy(b, "hello child");
-        printf(1, "child wrote: %s\n", b);
+        // strcpy(b, "hello child");
+        // printf(1, "child wrote: %s\n", b);
 
-        exit();
+        // exit();
     }
-
+    show(shmid);
+    show(shmid);
     // Parent waits for child
     wait();
-
+    // exec test
+	show(shmid);
     // 5. Parent detaches
     if (shmdt(a) < 0)
         printf(1, "shmdt failed\n");

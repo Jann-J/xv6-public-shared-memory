@@ -21,6 +21,8 @@ void rm_key(int key){
 	if(id < 0){
 		printf(1, "no segment with key %d\n", key);
 		return;
+	} else if (id == 0){
+		exit();
 	}
 	rm_id(id);
 }
