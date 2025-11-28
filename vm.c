@@ -394,7 +394,6 @@ copyuvm(pde_t *pgdir, uint sz)
 
 bad:
   freevm(d);
-  // free shm
   return 0;
 }
 

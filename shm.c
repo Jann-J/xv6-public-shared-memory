@@ -358,7 +358,7 @@ shmctl(int shmid, int cmd, struct shmid_ds *buf)
 		}
 		return 0;
 	}
-	
+
 	// For all other commands, validate shmid
 	if(shmid <= 0 || shmid > SHM_MAX)
 		return -EINVAL;

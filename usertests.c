@@ -1,15 +1,12 @@
 #include "param.h"
 #include "types.h"
-#include "mmu.h"
-#include "memlayout.h"
-#include "spinlock.h"
-#include "shm.h"
 #include "stat.h"
 #include "user.h"
 #include "fs.h"
 #include "fcntl.h"
 #include "syscall.h"
 #include "traps.h"
+#include "memlayout.h"
 #include "ipc.h"
 
 char buf[8192];
