@@ -89,11 +89,19 @@ exec(char *path, char **argv)
   if(copyout(pgdir, sp, ustack, (3+argc+1)*4) < 0)
     goto bad;
 
-  // Save program name for debugging.
   for(last=s=path; *s; s++)
     if(*s == '/')
       last = s+1;
   safestrcpy(curproc->name, last, sizeof(curproc->name));
+
+	// detach all shared memory attachments for curproc
+	for (int i = 0; i < PROC_SHM_MAX; i++) {
+		if (curproc->shmid[i] != -1 && curproc->shm_va[i]) {
+			shmdt(curproc->shm_va[i]);
+			curproc->shmid[i] = -1;
+			curproc->shm_va[i] = 0;
+		}
+	}
 
   // Commit to the user image.
   oldpgdir = curproc->pgdir;
@@ -102,25 +110,7 @@ exec(char *path, char **argv)
   curproc->tf->eip = elf.entry;  // main
   curproc->tf->esp = sp;
   switchuvm(curproc);
-  // detach all shared memory attachments for curproc
-  for (int i = 0; i < PROC_SHM_MAX; i++) {
-          if (curproc->shmid[i] != -1 && curproc->shm_va[i]) {
-                  int shmid = curproc->shmid[i];
-                  struct shmid_ds *s = &shmtable.shm[shmid];
-                  int npages = PGROUNDUP(s->shm_segsz) / PGSIZE;
-                  // unmap virtual mapping
-                  deallocshmuvm(curproc->pgdir, curproc->shm_va[i], npages, 0);
 
-                  acquire(&shmtable.lock);
-                  if (s->shm_nattch > 0)
-                          s->shm_nattch--;
-                  release(&shmtable.lock);
-
-                curproc->shmid[i] = -1;
-                curproc->shm_va[i] = 0;
-                freeshm(shmid);
-          }
-  }
   freevm(oldpgdir);
   return 0;
 

@@ -183,6 +183,14 @@ UPROGS=\
 	_usertests\
 	_wc\
 	_zombie\
+	_shmtest\
+	_shmgettest\
+	_shmattest\
+	_shmdttest\
+	_shmctltest\
+	_ipcs\
+	_ipcrm\
+	_ipcmk\
 
 fs.img: mkfs README $(UPROGS)
 	./mkfs fs.img README $(UPROGS)

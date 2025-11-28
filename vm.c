@@ -251,14 +251,20 @@ allocuvm(pde_t *pgdir, uint oldsz, uint newsz)
   return newsz;
 }
 
-// unmapes n-pages from vm
+// mapes n-pages from vm
 int
 allocshmuvm(pde_t *pgdir, void *va, char **pa, int npages, int perm) {
+	pte_t *pte;
+	char *a;
 	for(int i = 0; i < npages; i++) {
 		if(mappages(pgdir, (char *)va + i * PGSIZE, PGSIZE, V2P(pa[i]), perm) < 0) {
 			for(int j = 0; j < i; j++) {
-				// unmap
-				return ENOMEM;
+				a = (char *)va + j * PGSIZE;
+				pte = walkpgdir(pgdir, a, 0);
+				if(!pte || !(*pte & PTE_P))
+					continue;
+				*pte = 0;
+				return -1;
 			}
 		}
 	}
@@ -298,28 +304,19 @@ deallocuvm(pde_t *pgdir, uint oldsz, uint newsz)
 // unmaps pages for shared memory
 // or a flag stating to flush all or npages.
 int
-deallocshmuvm(pde_t *pgdir, void *va, int npages, int unmap)
+deallocshmuvm(pde_t *pgdir, void *va, int npages)
 {
 	pte_t *pte;
-	uint pa;
 	char *a, *end;
-
-	if(unmap == 1) {
-		a = (char *)HEAPLIMIT;
-		end = (char *)KERNBASE;
-	} else {
-		a = (char *)va;
-		end = a + npages * PGSIZE;
-	}
+	if(va == 0 || npages <= 0)
+		return -1;
+	a = (char *)va;
+	end = a + npages * PGSIZE;
 
 	for(; a < end; a+=PGSIZE) {
 		pte = walkpgdir(pgdir, a, 0);
 		if(!pte || !(*pte & PTE_P))
-			continue; // skipping unmapped pages as of now
-			//return -1;// we cant have betweens unmapped right? only if REMAP is at that location
-		pa = PTE_ADDR(*pte);
-		if(pa == 0)
-			panic("kfree");
+			continue;
 		*pte = 0;
 	}
 	return 0;
@@ -354,7 +351,7 @@ freevm(pde_t *pgdir)
 
   if(pgdir == 0)
     panic("freevm: no pgdir");
-  deallocuvm(pgdir, KERNBASE, 0);
+  deallocuvm(pgdir, HEAPLIMIT, 0);
   for(i = 0; i < NPDENTRIES; i++){
     if(pgdir[i] & PTE_P){
       char * v = P2V(PTE_ADDR(pgdir[i]));

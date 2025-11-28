@@ -30,11 +30,11 @@ void
 *sys_shmat(void)
 {
         int shmid, flag;
-        char *addr;
-        if(argint(0, &shmid) < 0 || argptr(1, &addr, sizeof(addr)) < 0 || argint(2, &flag) < 0)
+        int addr;
+        if(argint(0, &shmid) < 0 || argint(1, &addr) < 0 || argint(2, &flag) < 0)
                 return (void*)-1;
 
-        return shmat(shmid, addr, flag);
+        return shmat(shmid, (void*)addr, flag);
 }
 
 int
@@ -42,6 +42,9 @@ sys_shmdt(void) {
         int addr;  // use int because user space passes an address
         if (argint(0, &addr) < 0)
                 return -1;
+
+	if(addr == 0 || ((uint)addr % PGSIZE) != 0)
+		return -EINVAL;
         return shmdt((char*)addr);
 }
 
