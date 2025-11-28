@@ -12,6 +12,10 @@
 #include "traps.h"
 #include "ipc.h"
 
+void run(char *msg) {
+    printf(1, "%s\n", msg);
+}
+
 void
 shmtest(void)
 {
@@ -126,10 +130,208 @@ shmtest(void)
         
     printf(1, "==== SHM TEST FINISHED ====\n");
 }
+void
+test_parent_write_child_read(void)
+{
+    int shmid;
+    char *addr;
+    
+    printf(1, "\ntest: parent  write child read\n");
+    
+    shmid = shmget(5000, 4096, IPC_CREAT | 0666);
+    if (shmid < 0) {
+        printf(1, "shmget failed\n");
+        return;
+    }
+    
+    addr = shmat(shmid, 0, 0);
+    if (addr == (void*)-1) {
+        printf(1, "parent shmat failed\n");
+        return;
+    }
+    
+    strcpy(addr, "hello child!");
+    printf(1, "parent says: '%s'\n", addr);
+    
+    int pid = fork();
+        if (pid == 0) {
+        
+        char *child_addr = shmat(shmid, 0, 0);
+        if (child_addr == (void*)-1) {
+            printf(1, "child shmat failed\n");
+            exit();
+        }
+        
+        printf(1, "child reads: '%s'\n", child_addr);
+        
+        shmdt(child_addr);
+        exit();
+    }
+
+    wait();
+    
+    shmdt(addr);
+    shmctl(shmid, IPC_RMID, 0);
+    printf(1, "done: parent  write child read\n");
+}
+
+void
+test_two_children_write_parent_read(void)
+{
+    int shmid;
+    int *numbers; 
+    
+    printf(1, "\ntest: two children write, parent reads \n");
+    
+    shmid = shmget(6000, 4096, IPC_CREAT | 0666);
+    if (shmid < 0) {
+        printf(1, "shmget failed\n");
+        return;
+    }
+    
+    numbers = (int*)shmat(shmid, 0, 0);
+    if (numbers == (void*)-1) {
+        printf(1, "parent shmat failed\n");
+        return;
+    }
+    
+    numbers[0] = 0;
+    numbers[1] = 0;
+    
+    int pid1 = fork();
+    if (pid1 == 0) {
+        int *addr = (int*)shmat(shmid, 0, 0);
+        addr[0] = 100;  
+        printf(1, "child1 pos[0]: %d\n", addr[0]);
+        shmdt(addr);
+        exit();
+    }
+    
+    // Child 2
+    int pid2 = fork();
+    if (pid2 == 0) {
+        int *addr = (int*)shmat(shmid, 0, 0);
+        addr[1] = 200; 
+        printf(1, "child2 pos[1]: %d\n", addr[1]);
+        shmdt(addr);
+        exit();
+    }
+    
+    wait();
+    wait();
+    
+    printf(1, "parent reads: [%d, %d]\n", numbers[0], numbers[1]);
+    
+    shmdt(numbers);
+    shmctl(shmid, IPC_RMID, 0);
+    printf(1, "done: two children write, parent reads\n");
+}
+
+void shmat_test(){
+    int id, id2;
+    char *a, *b;
+
+    run("start crash test");
+
+    id = shmget(1111, 4096, IPC_CREAT | 0666);
+    if(id < 0) { 
+	    run("fail ai");
+	    exit();
+    }
+
+    uint unaligned = HEAPLIMIT + 8000;   //misaligned
+    b = shmat(id, 0, 0);
+    if(b == (void*)-1){
+	    run("fail a3");
+	    exit();
+    }
+    //print b
+    printf(1, "shmat b at %p\n", b);
+
+    a = shmat(id, (void*)unaligned, SHM_RND);
+    if(a == (void*)-1){
+        printf(1, "FAIL: shmat without SHM_RND succeeded at unaligned\n");
+        exit();
+    } else {
+        printf(1, "ok: unaligned without SHM_RND failed\n");
+    }
+
+    strcpy(a, "first");
+    printf(1, "read one %s\n", a);
+
+    //test double attach same segment
+    // this must give diff pointer
+    if(a != b) {
+        run("VA mismatch ! yay!");
+        printf(1, "a %p b %p\n", a, b);
+    }
+
+    //fill VA between heap and kernel
+    run("fragment region");
+    for(int i = 0; i < 16; i++){
+        int t = shmget(5000 + i, 4096, IPC_CREAT | 0777);
+        if(t < 0) break;
+        void *x = shmat(t, 0, 0);
+        if(x == (void*)-1) {
+            printf(1, "fail attach at i %d\n", i);
+            break;
+        }
+    }
+
+    // now try a large segment which needs many pages
+    // this must fail cleanly if region is fragmented
+    // if your findaddr is wrong, kernel will panic or corrupt
+    run("large alloc");
+    id2 = shmget(9999, 20 * 4096, IPC_CREAT | 0666);
+    if(id2 < 0) { run("expect fail or success depending on region"); }
+    else {
+        void *m = shmat(id2, 0, 0);
+        if(m == (void*)-1) {
+            run("large attach failed");
+        } else {
+            run("large attach ok");
+        }
+    }
+    // repeated shmat on same id
+    // if shm_nattch logic or pa allocation is wrong, this crashes kernel
+    run("repeat attach spam");
+    for(int i = 0; i < 50; i++){
+        void *t = shmat(id, 0, 0);
+        if(t == (void*)-1) {
+            printf(1, "repeat fail at %d\n", i);
+            exit();
+        }
+    }
+    // try invalid ids
+    // your bounds checking must not panic
+    run("invalid id spam");
+    for(int i = -50; i < 200; i++){
+        shmat(i, 0, 0);
+        shmat(i, (void*)1234, 0);
+    }
+
+    // detach loop
+    // must not underflow nattch
+    // must not free pa incorrectly
+    run("detach all");
+    for(int i = 0; i < 256; i++){
+        int t = shmget(5000 + i, 0, 0);
+        if(t > 0){
+            void *u = shmat(t, 0, 0);
+            if(u != (void*)-1) shmdt(u);
+        }
+    }
+
+    run("final");
+    exit();
+}
 
 int
 main(int argc, char *argv[])
-{
+{   
+
+    test_parent_write_child_read();
+    test_two_children_write_parent_read();
     shmtest();
     exit();
 }
