@@ -51,6 +51,6 @@ struct shminfo{
 	uint shmall;		/* max total shared memory system wide */
 };
 
-//extern struct shminfo shminfo; -> for ctl
+extern struct shminfo shminfo; //-> for ctl
 
 extern struct shm_table shmtable;

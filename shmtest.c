@@ -93,14 +93,16 @@ shmtest(void)
                ds.shm_segsz, ds.shm_nattch);
 
     // 8. IPC_SET — change mode only
-    struct shmid_ds ds2;
-    memset(&ds2, 0, sizeof(ds2));
-    ds2.shm_perm.mode = 0777;
+    int new_mode = 0600;
 
-    if (shmctl(shmid, IPC_SET, &ds2) < 0)
-        printf(1, "IPC_SET failed\n");
+    int ret = shmctl(shmid, IPC_SET, (void *) new_mode);
+
+    if(ret < 0){
+        printf(1, "IPC_SET failed (ret=%d)\n", ret);
+        exit();
+    }
     else
-        printf(1, "IPC_SET success: new mode=0777\n");
+        printf(1, "IPC_SET success\n");
 
     // 9. IPC_RMID
     if (shmctl(shmid, IPC_RMID, 0) < 0)
@@ -110,17 +112,18 @@ shmtest(void)
 
     // 10. IPC_INFO
     struct shminfo info;
-    if (shmctl(0, IPC_INFO, (void*)&info) < 0)
-        printf(1, "IPC_INFO failed\n");
-    else {
-        printf(1, "IPC_INFO success:\n");
-        printf(1, "  shmmax = %d\n", info.shmmax);
-        printf(1, "  shmmin = %d\n", info.shmmin);
-        printf(1, "  shmmni = %d\n", info.shmmni);
-        printf(1, "  shmseg = %d\n", info.shmseg);
-        printf(1, "  shmall = %d\n", info.shmall);
+  
+    if (shmctl(0, IPC_INFO, (void *)&info) < 0) {
+        printf(1, "shmctl failed ");
+        exit();
     }
-
+    printf(1, "IPC_INFO success:\n");
+    printf(1, "  shmmax = %d\n", info.shmmax);
+    printf(1, "  shmmin = %d\n", info.shmmin);
+    printf(1, "  shmmni = %d\n", info.shmmni);
+    printf(1, "  shmseg = %d\n", info.shmseg);
+    printf(1, "  shmall = %d\n", info.shmall);
+        
     printf(1, "==== SHM TEST FINISHED ====\n");
 }
 
