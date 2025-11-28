@@ -23,17 +23,24 @@ main()
     char *a, *b;
 
     run("start crash test");
-
+	fork();
     id = shmget(1111, 4096, IPC_CREAT | 0666);
     if(id < 0) { 
 	    run("fail ai");
 	    exit();
     }
 
-    uint unaligned = HEAPLIMIT + 1027;   //misaligned
+    uint unaligned = HEAPLIMIT + 8000;   //misaligned
+    b = shmat(id, 0, 0);
+    if(b == (void*)-1){
+	    run("fail a3");
+	    exit();
+    }
+    //print b
+    printf(1, "shmat b at %p\n", b);
 
     a = shmat(id, (void*)unaligned, SHM_RND);
-    if(a != (void*)-1){
+    if(a == (void*)-1){
         printf(1, "FAIL: shmat without SHM_RND succeeded at unaligned\n");
         exit();
     } else {
@@ -45,11 +52,6 @@ main()
 
     //test double attach same segment
     // this must give diff pointer
-    b = shmat(id, 0, 0);
-    if(b == (void*)-1){
-	    run("fail a3");
-	    exit();
-    }
     if(a != b) {
         run("VA mismatch ! yay!");
         printf(1, "a %p b %p\n", a, b);

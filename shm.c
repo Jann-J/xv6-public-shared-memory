@@ -28,11 +28,6 @@ shminit(void) {
 			s->pa[j] = 0;
 	}
 
-	shminfo.shmmax = 0x100000;   // 1 MB
-    	shminfo.shmmin = 1;
-    	shminfo.shmmni = SHM_MAX;    // 16
-    	shminfo.shmseg = PROC_SHM_MAX;  // 8
-    	shminfo.shmall = SHM_MAX * SHM_PAGES_MAX;
 }
 
 int find_shm_by_key(int key)
@@ -122,6 +117,7 @@ shmget(uint key, uint size, int shmflg) {
 void
 *findaddrshmrnd(struct proc *p, uint addr, int npages, int flag) {
 	uint len = npages * PGSIZE;
+	cprintf("shmat addr %x\n", (uint)addr);
 
 	if(flag & SHM_RND)
 		addr = PGROUNDDOWN(addr);
@@ -131,12 +127,14 @@ void
 			return (void*)-1;
 		}
 	}
+cprintf("shmat addr %x\n", (uint)addr);
 	uint start = addr;
 	uint end = addr + len;
 	if(start < HEAPLIMIT || end > KERNBASE) {
 		release(&shmtable.lock);
 		return (void*) -1;
 	}
+cprintf("shmat addr %x\n", (uint)addr);
 
 	for(int i = 0; i < PROC_SHM_MAX; i++){
 		if(p->shmid[i] == -1 || p->shm_va[i] == 0)
@@ -150,6 +148,7 @@ void
 		if(!(end <= vas || start >= vae))
 			return (void*) -1;
 	}
+cprintf("shmat addr %x\n", (uint)addr);
 	return (void*)addr;
 }
 
@@ -224,17 +223,19 @@ void
 
 	// finding virtual address region
         if(shmaddr) {
+
 		uint start = (uint)shmaddr;
 		if(start > KERNBASE || start < HEAPLIMIT)
 			return (void*)-1;
-
 		shmaddr = findaddrshmrnd(p, start, npages, flag);
+		cprintf("shmat addr %x\n", (uint)shmaddr);
 		if(shmaddr == (void*)-1) {
 			release(&shmtable.lock);
 			return (void*)-1;
 		}
 	} else {
 		shmaddr = findaddr(p, npages);
+		cprintf("shmat addr %x\n", (uint)shmaddr);
 		if(shmaddr == (void*)-1) {
 			release(&shmtable.lock);
 			return (void*)-1;       // ENOMEM
@@ -348,8 +349,27 @@ shmctl(int shmid, int cmd, struct shmid_ds *buf)
 {
 	struct shmid_ds *s;
 	int index;
+	
+	// Special handling for IPC_INFO
+	//doesn't need a valid shmid
+	if(cmd == IPC_INFO) {
+		struct shminfo shminfo;
+		shminfo.shmmax = SHM_SEG_MAX;
+		shminfo.shmmin = 1;
+		shminfo.shmmni = SHM_MAX;
+		shminfo.shmseg = PROC_SHM_MAX;
+		shminfo.shmall = SHM_MAX * SHM_PAGES_MAX;
+		
+		if(copyout(myproc()->pgdir, (uint)buf, (void*)&shminfo, sizeof(struct shminfo)) < 0) {
+			return -EFAULT;
+		}
+		return 0;
+	}
+	
+	// For all other commands, validate shmid
 	if(shmid <= 0 || shmid > SHM_MAX)
 		return -EINVAL;
+		
 	index = shmid - 1;
 	acquire(&shmtable.lock);
 	s = &shmtable.shm[index];
@@ -383,42 +403,20 @@ shmctl(int shmid, int cmd, struct shmid_ds *buf)
 			break;
 
 		case IPC_SET:
-			//struct shmid_ds temp;
-			//if(copyin(myproc()->pgdir, (char*)&temp, (uint)buf, sizeof(temp)) < 0) {
-			//release(&shmtable.lock);
-			//return -EFAULT;
-			//}
+			int mode = (int)buf;
+			if(s->shm_perm.mode & SHM_DEST) {
+				s->shm_perm.mode = (mode & MODE_MASK) | SHM_DEST;
+			} else {
+				s->shm_perm.mode = mode & MODE_MASK;
+			}
+    		break;
 
-			//s->shm_perm.mode = (s->shm_perm.mode & ~MODE_MASK) |
-			//(temp.shm_perm.mode & MODE_MASK);
-			break;
-
-		case IPC_INFO:
-			// struct shminfo info;
-			struct shminfo info;
-			info.shmmax = SHM_SEG_MAX;
-			info.shmmin = 1;
-			info.shmmni = SHM_MAX;
-			info.shmseg = PROC_SHM_MAX;
-			info.shmall = SHM_MAX * SHM_PAGES_MAX;
-
-			if(copyout(myproc()->pgdir, (uint)buf, (char*)&info, sizeof(info)) < 0){
+		case SHM_STAT:
+			if(copyout(myproc()->pgdir, (uint)buf, (char*)s, sizeof(*s)) < 0){
 				release(&shmtable.lock);
 				return -EFAULT;
 			}
 			release(&shmtable.lock);
-            		return SHM_MAX - 1;
-
-		case SHM_INFO:
-			// struct shm_info sinfo;
-			break;
-
-		case SHM_STAT:
-			if(copyout(myproc()->pgdir, (uint)buf, (char*)s, sizeof(*s)) < 0){
-                		release(&shmtable.lock);
-                		return -EFAULT;
-            		}
-            		release(&shmtable.lock);
 			return shmid - 1;
 
 		default:
