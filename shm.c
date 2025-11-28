@@ -142,12 +142,15 @@ void
 		if(p->shmid[i] == -1 || p->shm_va[i] == 0)
 			continue;
 
-		uint vas = (uint)p->shm_va[i];		// va start
-		uint vae = vas + npages * PGSIZE;	// va end
+		int shmid = p->shmid[i] - 1;
+		struct shmid_ds *s = &shmtable.shm[shmid];
+		int att_npages = PGROUNDUP(s->shm_segsz) / PGSIZE;
+		int vas = (uint)p->shm_va[i];		// va start
+		uint vae = vas + att_npages * PGSIZE;	// va end
 		if(!(end <= vas || start >= vae))
 			return (void*) -1;
 	}
-	return (void*)addr;	
+	return (void*)addr;
 }
 
 /* finds contigous virtual memory space (page aligned) for n-pages*/

@@ -184,6 +184,10 @@ UPROGS=\
 	_wc\
 	_zombie\
 	_shmtest\
+	_shmgettest\
+	_shmattest\
+	_shmdttest\
+	_shmctltest\
 	_ipcs\
 	_ipcrm\
 	_ipcmk\
