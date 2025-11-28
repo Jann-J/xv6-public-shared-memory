@@ -1,5 +1,5 @@
 // for this file we will need mmu.h spinlock.h and types.h above this
-#define SHM_MAX		16 //change later
+#define SHM_MAX		64
 #define SHM_SEG_MAX	0x100000
 #define SHM_PAGES_MAX	(SHM_SEG_MAX / PGSIZE)
 

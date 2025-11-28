@@ -1,4 +1,4 @@
-#define PROC_SHM_MAX 16
+#define PROC_SHM_MAX 64
 // Per-CPU state
 struct cpu {
   uchar apicid;                // Local APIC ID
