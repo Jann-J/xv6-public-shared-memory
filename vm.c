@@ -322,26 +322,6 @@ deallocshmuvm(pde_t *pgdir, void *va, int npages)
 	return 0;
 }
 
-// check for shared memory marked for deletion
-// if yes, then free it
-void
-freeshm(int shmid) {
-	struct shmid_ds *s = &shmtable.shm[shmid];
-
-	acquire(&shmtable.lock);
-	if (s->used && s->shm_perm.mode == SHM_DEST && s->shm_nattch == 0) {
-		for (int i = 0; i < SHM_PAGES_MAX; i++) {
-			if (s->pa[i]) {
-				kfree(s->pa[i]);
-				s->pa[i] = 0;
-			}
-		}
-		s->used = 0;
-		s->shm_perm.mode = 0;
-	}
-	release(&shmtable.lock);
-}
-
 // Free a page table and all the physical memory pages
 // in the user part.
 void

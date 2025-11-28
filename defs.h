@@ -189,7 +189,7 @@ void            switchkvm(void);
 int             copyout(pde_t*, uint, void*, uint);
 void            clearpteu(pde_t *pgdir, char *uva);
 int		getperm(pde_t*, void*);
-void		freeshm(int);
+
 //shm.c
 void		shminit(void);
 int		shmget(uint, uint, int);

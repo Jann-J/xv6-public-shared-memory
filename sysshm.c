@@ -1,6 +1,6 @@
 //
 // system calls related to shared memory
-// calls into shmc.c
+// calls into shm.c
 //
 
 #include "types.h"

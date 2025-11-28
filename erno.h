@@ -10,5 +10,5 @@
 #define EINVAL          22      /* Invalid argument */
 #define ENFILE          23      /* File table overflow */
 #define ENOSPC          28      /* No space left on device */
-#define EIDRM 43   /* Identifier removed */
+#define EIDRM 		43	/* Identifier removed */
 

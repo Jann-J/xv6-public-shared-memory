@@ -342,7 +342,7 @@ shmctl(int shmid, int cmd, struct shmid_ds *buf)
 {
 	struct shmid_ds *s;
 	int index;
-	
+
 	// Special handling for IPC_INFO
 	//doesn't need a valid shmid
 	if(cmd == IPC_INFO) {
@@ -352,7 +352,7 @@ shmctl(int shmid, int cmd, struct shmid_ds *buf)
 		shminfo.shmmni = SHM_MAX;
 		shminfo.shmseg = PROC_SHM_MAX;
 		shminfo.shmall = SHM_MAX * SHM_PAGES_MAX;
-		
+
 		if(copyout(myproc()->pgdir, (uint)buf, (void*)&shminfo, sizeof(struct shminfo)) < 0) {
 			return -EFAULT;
 		}
@@ -362,7 +362,7 @@ shmctl(int shmid, int cmd, struct shmid_ds *buf)
 	// For all other commands, validate shmid
 	if(shmid <= 0 || shmid > SHM_MAX)
 		return -EINVAL;
-		
+
 	index = shmid - 1;
 	acquire(&shmtable.lock);
 	s = &shmtable.shm[index];
@@ -376,7 +376,7 @@ shmctl(int shmid, int cmd, struct shmid_ds *buf)
 		case IPC_RMID:
 			s->shm_perm.mode |= SHM_DEST;
 			if(s->shm_nattch == 0) {
-				int npages = PGROUNDUP(s->shm_segsz) / PGSIZE; 
+				int npages = PGROUNDUP(s->shm_segsz) / PGSIZE;
 				for(int i = 0; i < npages; i++) {
 					if(s->pa[i]) {
 						kfree(s->pa[i]);
@@ -391,7 +391,7 @@ shmctl(int shmid, int cmd, struct shmid_ds *buf)
 			// read permissions & copy data to buf
 			if(copyout(myproc()->pgdir, (uint)buf, (char *)s, sizeof(struct shmid_ds)) < 0){
 				release(&shmtable.lock);
-				return -EFAULT;		
+				return -EFAULT;
 			}
 			break;
 
@@ -402,7 +402,7 @@ shmctl(int shmid, int cmd, struct shmid_ds *buf)
 			} else {
 				s->shm_perm.mode = mode & MODE_MASK;
 			}
-    		break;
+		break;
 
 		case SHM_STAT:
 			if(copyout(myproc()->pgdir, (uint)buf, (char*)s, sizeof(*s)) < 0){

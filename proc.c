@@ -291,7 +291,7 @@ exit(void)
 	}
 
   acquire(&ptable.lock);
- 
+
   // Parent might be sleeping in wait().
   wakeup1(curproc->parent);
 
