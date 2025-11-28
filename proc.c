@@ -219,12 +219,30 @@ fork(void)
 	np->shm_va[i] = curproc->shm_va[i];
 	np->shmid[i] = curproc->shmid[i];
 	if(np->shmid[i] != -1){
+		char *va = curproc->shm_va[i];
 		int index = np->shmid[i] - 1;
 		struct shmid_ds *s = &shmtable.shm[index];
 
+		int perm = getperm(curproc->pgdir, va);
+		if(perm < 0) {
+			cprintf("fork shm:no parent permission\n");
+			continue;
+		}
 		acquire(&shmtable.lock);
 		s->shm_nattch++;
 		release(&shmtable.lock);
+		int npages = PGROUNDUP(s->shm_segsz) / PGSIZE;
+		if(allocshmuvm(np->pgdir, va, s->pa, npages, perm) < 0) {
+			cprintf("fork shm: mapping for shmid %d failed.", index + 1);
+
+			deallocshmuvm(np->pgdir, va, npages);
+			np->shmid[i] = -1;
+			np->shm_va[i] = 0;
+
+			acquire(&shmtable.lock);
+			s->shm_nattch--;
+			release(&shmtable.lock);
+		}
 	}
   }
   pid = np->pid;
