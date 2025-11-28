@@ -117,7 +117,6 @@ shmget(uint key, uint size, int shmflg) {
 void
 *findaddrshmrnd(struct proc *p, uint addr, int npages, int flag) {
 	uint len = npages * PGSIZE;
-	cprintf("shmat addr %x\n", (uint)addr);
 
 	if(flag & SHM_RND)
 		addr = PGROUNDDOWN(addr);
@@ -127,14 +126,12 @@ void
 			return (void*)-1;
 		}
 	}
-cprintf("shmat addr %x\n", (uint)addr);
 	uint start = addr;
 	uint end = addr + len;
 	if(start < HEAPLIMIT || end > KERNBASE) {
 		release(&shmtable.lock);
 		return (void*) -1;
 	}
-cprintf("shmat addr %x\n", (uint)addr);
 
 	for(int i = 0; i < PROC_SHM_MAX; i++){
 		if(p->shmid[i] == -1 || p->shm_va[i] == 0)
@@ -148,7 +145,6 @@ cprintf("shmat addr %x\n", (uint)addr);
 		if(!(end <= vas || start >= vae))
 			return (void*) -1;
 	}
-cprintf("shmat addr %x\n", (uint)addr);
 	return (void*)addr;
 }
 
@@ -228,14 +224,12 @@ void
 		if(start > KERNBASE || start < HEAPLIMIT)
 			return (void*)-1;
 		shmaddr = findaddrshmrnd(p, start, npages, flag);
-		cprintf("shmat addr %x\n", (uint)shmaddr);
 		if(shmaddr == (void*)-1) {
 			release(&shmtable.lock);
 			return (void*)-1;
 		}
 	} else {
 		shmaddr = findaddr(p, npages);
-		cprintf("shmat addr %x\n", (uint)shmaddr);
 		if(shmaddr == (void*)-1) {
 			release(&shmtable.lock);
 			return (void*)-1;       // ENOMEM
